@@ -143,16 +143,34 @@ function SalesforceConnection() {
     }
   };
 
-  if (loading) return <div className="admin__panel"><p className="sfc__muted">Loading…</p></div>;
-  if (loadError) return <div className="admin__panel"><p className="sfc__error">{loadError}</p></div>;
+  if (loading) return <div className="sfc"><p className="sfc__muted">Loading…</p></div>;
+  if (loadError) return <div className="sfc"><p className="sfc__error">{loadError}</p></div>;
 
   const status = conn?.status || 'not_connected';
 
+  const stepState = (n) => {
+    const done = n === 1 ? !!conn?.hasCertificate : n === 2 ? !!conn?.configured : status === 'connected';
+    if (done) return 'done';
+    const firstOpen = !conn?.hasCertificate ? 1 : !conn?.configured ? 2 : 3;
+    return n === firstOpen || (n === 3 && firstOpen === 2) ? 'active' : 'todo';
+  };
+  const stepNum = (n) =>
+    stepState(n) === 'done' ? (
+      <span className="sfc__num sfc__num--done" aria-label="Done">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M6 12.5l4 4 8-9" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
+    ) : (
+      <span className={`sfc__num ${stepState(n) === 'active' ? 'sfc__num--active' : ''}`}>{n}</span>
+    );
+
   return (
-    <div className="admin__panel sfc">
-      <div className="admin__panel-header">
-        <div>
-          <h2 className="admin__panel-title">Salesforce</h2>
+    <div className="sfc">
+      <div className="sfc__head">
+        <span className="sfc__logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M7.5 18.5a4.5 4.5 0 0 1-.6-8.96A5.5 5.5 0 0 1 17.3 8.2a4.2 4.2 0 0 1 .7 8.33 3.5 3.5 0 0 1-3.5 1.97z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
+        </span>
+        <div className="sfc__head-text">
+          <h2 className="sfc__title">Salesforce</h2>
           <p className="sfc__muted">Sync accounts from Salesforce and send contracts and documents back to it.</p>
         </div>
         <span className={`sfc__pill sfc__pill--${status}`}>{STATUS_LABELS[status] || status}</span>
@@ -180,7 +198,7 @@ function SalesforceConnection() {
       )}
 
       <div className="sfc__step">
-        <div className="sfc__step-head"><span className="sfc__num">1</span><h3>Create your security certificate</h3></div>
+        <div className="sfc__step-head">{stepNum(1)}<h3>Create your security certificate</h3></div>
         <p className="sfc__muted">
           EsoVia generates a key pair for your organization and keeps the private key encrypted. You only upload the
           public certificate to Salesforce, so you never handle a private key.
@@ -201,7 +219,7 @@ function SalesforceConnection() {
       </div>
 
       <div className="sfc__step">
-        <div className="sfc__step-head"><span className="sfc__num">2</span><h3>Set up Salesforce</h3></div>
+        <div className="sfc__step-head">{stepNum(2)}<h3>Set up Salesforce</h3></div>
         <p className="sfc__muted">A Salesforce admin does this once, in Salesforce Setup.</p>
         <details className="sfc__guide">
           <summary>Show the setup steps</summary>
@@ -244,7 +262,7 @@ function SalesforceConnection() {
       </div>
 
       <form className="sfc__step" onSubmit={handleSave}>
-        <div className="sfc__step-head"><span className="sfc__num">3</span><h3>Connect</h3></div>
+        <div className="sfc__step-head">{stepNum(3)}<h3>Connect</h3></div>
         <div className="sfc__grid">
           <label className="sfc__field">
             <span className="admin__label">Environment</span>

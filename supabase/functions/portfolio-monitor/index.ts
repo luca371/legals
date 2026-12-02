@@ -187,6 +187,7 @@ async function monitorTenant(admin: any, settings: Row, started: number) {
 
   const subject = `Weekly portfolio digest: ${(notices.data || []).length} notice deadline(s), ${flagged.length} account(s) flagged`;
   let sent = 0;
+  const emailErrors: string[] = [];
   for (const to of [...new Set(recipients)]) {
     try {
       await sendGenericEmail({
@@ -200,6 +201,7 @@ async function monitorTenant(admin: any, settings: Row, started: number) {
       sent += 1;
     } catch (err) {
       console.error(`Digest email to ${to} failed:`, err);
+      emailErrors.push(String((err as Error)?.message || err).slice(0, 300));
     }
     await admin.rpc('notify', {
       p_tenant: tenantId,
@@ -218,8 +220,8 @@ async function monitorTenant(admin: any, settings: Row, started: number) {
     object_type: 'settings',
     object_id: tenantId,
     object_label: 'Weekly portfolio monitoring',
-    details: { screened: screenings.length, flagged: flagged.length, recipients: recipients.length, stopped: screeningStopped || null },
+    details: { screened: screenings.length, flagged: flagged.length, recipients: recipients.length, emailed: sent, emailErrors: emailErrors.length ? emailErrors : null, stopped: screeningStopped || null },
   });
 
-  return { tenantId, screened: screenings.length, flagged: flagged.length, emailed: sent };
+  return { tenantId, screened: screenings.length, flagged: flagged.length, emailed: sent, emailErrors: emailErrors.length ? emailErrors : undefined };
 }

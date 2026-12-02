@@ -103,9 +103,19 @@ function formatAuditAction(action) {
   return AUDIT_ACTION_LABELS[action] || action;
 }
 
+const SETTINGS_SECTIONS = [
+  { id: 'usage', label: 'Usage', desc: 'Signatures this month', icon: <svg viewBox="0 0 24 24" fill="none"><path d="M4 19h16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/><path d="M6 15.5l8.8-8.8a1.8 1.8 0 0 1 2.5 2.5L8.5 18H6v-2.5z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg> },
+  { id: 'reminders', label: 'Reminders', desc: 'Expiry emails', icon: <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="13" r="7.5" stroke="currentColor" strokeWidth="1.7"/><path d="M12 9v4l2.5 2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/><path d="M5 4.5L3 6.5M19 4.5l2 2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>, adminOnly: true },
+  { id: 'playbooks', label: 'Playbooks', desc: 'Rules the AI follows', icon: <svg viewBox="0 0 24 24" fill="none"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="M9 8h6M9 11.5h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg> },
+  { id: 'search', label: 'Search index', desc: 'Search by meaning', icon: <svg viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.7"/><path d="M16 16l4 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>, adminOnly: true },
+  { id: 'audit', label: 'Audit log', desc: 'Who did what', icon: <svg viewBox="0 0 24 24" fill="none"><rect x="5" y="3.5" width="14" height="17" rx="2" stroke="currentColor" strokeWidth="1.7"/><path d="M9 8h6M9 12h6M9 16h3.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg>, adminOnly: true },
+];
+
 function SettingsScreen() {
   const confirm = useConfirm();
   const { isAdmin } = useAuth();
+  const [section, setSection] = useState('usage');
+  const [auditSearch, setAuditSearch] = useState('');
   const [usage, setUsage] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -344,373 +354,497 @@ function SettingsScreen() {
     }
   };
 
+  const playbookTags = (pb) =>
+    [
+      pb.obligations && 'Obligations',
+      pb.reviewCriteria && 'Review criteria',
+      pb.screeningCriteria && 'Screening',
+      pb.approvalRules && 'Approval rules',
+      pb.permittedActions && 'AI limited',
+    ].filter(Boolean);
+
+  const auditQuery = auditSearch.trim().toLowerCase();
+  const searchedAuditLog = auditQuery
+    ? visibleAuditLog.filter((e) =>
+        `${e.actorEmail || ''} ${formatAuditAction(e.action)} ${e.objectLabel || e.objectType} ${formatAuditDetails(e)}`
+          .toLowerCase()
+          .includes(auditQuery),
+      )
+    : visibleAuditLog;
+
+  const sections = SETTINGS_SECTIONS.filter((sec) => !sec.adminOnly || isAdmin);
+  const current = sections.find((sec) => sec.id === section) || sections[0];
+
   return (
     <div className="settings">
-      <h2 className="settings__title">Settings</h2>
+      <header className="settings__header">
+        <h2 className="settings__title">Settings</h2>
+        <p className="settings__subtitle">How your organization uses EsoVia: usage, reminders, playbooks, search and the audit trail.</p>
+      </header>
 
-      <div className="settings__card">
-        <div className="settings__card-header">
-          <h3 className="settings__card-title">Signature usage - this month</h3>
-          <span className="settings__card-hint">
-            {SIGNATURES_INCLUDED_PER_USER} signatures included per active user / month
-          </span>
-        </div>
+      <div className="settings__layout">
+        <nav className="settings__nav" aria-label="Settings sections">
+          {sections.map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              className={`settings__nav-item ${current.id === sec.id ? 'settings__nav-item--active' : ''}`}
+              onClick={() => setSection(sec.id)}
+            >
+              <span className="settings__nav-icon" aria-hidden="true">{sec.icon}</span>
+              <span className="settings__nav-text">
+                <span className="settings__nav-label">{sec.id === 'search' ? <><AskELabel /> search</> : sec.label}</span>
+                <span className="settings__nav-desc">{sec.desc}</span>
+              </span>
+            </button>
+          ))}
+        </nav>
 
-        {loading ? (
-          <p className="settings__loading">Loading…</p>
-        ) : usage ? (
-          <>
-            <div className="settings__usage-bar-track">
-              <div
-                className={`settings__usage-bar-fill ${usage.over > 0 ? 'settings__usage-bar-fill--over' : ''}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-            <div className="settings__usage-stats">
-              <div className="settings__usage-stat">
-                <span className="settings__usage-stat-value">{usage.used}</span>
-                <span className="settings__usage-stat-label">Signatures used</span>
-              </div>
-              <div className="settings__usage-stat">
-                <span className="settings__usage-stat-value">{usage.included}</span>
-                <span className="settings__usage-stat-label">Included ({usage.activeUsers} active user{usage.activeUsers === 1 ? '' : 's'})</span>
-              </div>
-              <div className="settings__usage-stat">
-                <span className={`settings__usage-stat-value ${usage.over > 0 ? 'settings__usage-stat-value--over' : ''}`}>
-                  {usage.over}
-                </span>
-                <span className="settings__usage-stat-label">Over quota</span>
-              </div>
-            </div>
-            {usage.over > 0 && (
-              <p className="settings__overage-note">
-                {usage.over} signature{usage.over === 1 ? '' : 's'} over quota this month, at €{SIGNATURE_OVERAGE_PRICE} each -
-                estimated extra charge: <strong>€{usage.overageCost}</strong>.
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="settings__loading">Could not load usage data.</p>
-        )}
-      </div>
-
-      {isAdmin && (
-      <div className="settings__card">
-        <div className="settings__card-header">
-          <h3 className="settings__card-title">Expiration reminders</h3>
-          <span className="settings__card-hint">
-            How many days before an "Activated" agreement's end date its creator gets an email reminder - runs
-            automatically once a day. Each threshold only ever emails once per agreement.
-          </span>
-        </div>
-
-        {loadingReminderDays ? (
-          <p className="settings__loading">Loading…</p>
-        ) : (
-          <>
-            <div className="settings__reminder-days">
-              {reminderDays.length === 0 ? (
-                <span className="settings__card-hint">No reminders configured - agreements won't get expiry emails.</span>
-              ) : (
-                reminderDays.map((d) => (
-                  <span key={d} className="settings__reminder-chip">
-                    {d} day{d === 1 ? '' : 's'} before
-                    <button
-                      type="button"
-                      className="settings__reminder-chip-remove"
-                      onClick={() => handleRemoveReminderDay(d)}
-                      aria-label={`Remove ${d}-day reminder`}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ))
-              )}
-            </div>
-            <div className="settings__reminder-add-row">
-              <input
-                type="number"
-                min="1"
-                className="settings__playbook-input settings__reminder-add-input"
-                placeholder="e.g. 60"
-                value={newReminderDay}
-                onChange={(e) => setNewReminderDay(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddReminderDay(); } }}
-              />
-              <button type="button" className="settings__reindex-btn settings__reindex-btn--secondary" onClick={handleAddReminderDay}>
-                + Add threshold
-              </button>
-            </div>
-            <div className="settings__playbook-form-actions">
-              {reminderDaysSaved && <span className="settings__reminder-saved">✓ Saved</span>}
-              <button type="button" className="settings__reindex-btn" onClick={handleSaveReminderDays} disabled={savingReminderDays}>
-                {savingReminderDays ? 'Saving…' : 'Save reminders'}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-      )}
-
-      {isAdmin && (
-      <div className="settings__card">
-        <div className="settings__card-header">
-          <h3 className="settings__card-title"><AskELabel /> - search index</h3>
-          <span className="settings__card-hint">
-            Powers "search by meaning" in <AskELabel />, across agreements, accounts, and templates. New and edited records
-            index automatically - use this to (re)index everything at once, e.g. before a demo.
-          </span>
-        </div>
-
-        {reindexing && (
-          <>
-            <div className="settings__usage-bar-track">
-              <div
-                className="settings__usage-bar-fill"
-                style={{ width: `${reindexTotal > 0 ? Math.round((reindexDone / reindexTotal) * 100) : 0}%` }}
-              />
-            </div>
-            <p className="settings__card-hint">
-              Indexed {reindexDone} of {reindexTotal}
-              {reindexFailed > 0 ? ` (${reindexFailed} failed)` : ''}…
-            </p>
-          </>
-        )}
-
-        {!reindexing && reindexFinished && (
-          <p className={reindexFailed > 0 ? 'settings__overage-note' : 'settings__card-hint'}>
-            Done - indexed {reindexDone - reindexFailed} of {reindexTotal} record{reindexTotal === 1 ? '' : 's'}
-            {reindexFailed > 0 ? `, ${reindexFailed} failed (check the console for details).` : '.'}
-          </p>
-        )}
-
-        <button type="button" className="settings__reindex-btn" onClick={handleReindexAll} disabled={reindexing}>
-          {reindexing ? 'Indexing…' : 'Reindex everything'}
-        </button>
-      </div>
-      )}
-
-      <div className="settings__card">
-        <div className="settings__card-header">
-          <h3 className="settings__card-title">Playbooks</h3>
-          <span className="settings__card-hint">
-            Organization-wide compliance rulesets - assign them to accounts from that account's Playbook tab, then
-            pick a subset when reviewing a specific agreement with AI.
-          </span>
-        </div>
-
-        {editingPlaybookId === null ? (
-          <button type="button" className="settings__reindex-btn" onClick={handleStartNewPlaybook}>
-            + Add playbook
-          </button>
-        ) : (
-          <form className="settings__playbook-form" onSubmit={handleSavePlaybook}>
-            {playbookError && <p className="settings__overage-note">{playbookError}</p>}
-            <input
-              type="text"
-              className="settings__playbook-input"
-              placeholder="Playbook name, e.g. “Procurement rules”"
-              value={playbookForm.title}
-              onChange={(e) => setPlaybookForm((f) => ({ ...f, title: e.target.value }))}
-              required
-            />
-            <textarea
-              className="settings__playbook-input settings__playbook-textarea"
-              value={playbookForm.body}
-              onChange={(e) => setPlaybookForm((f) => ({ ...f, body: e.target.value }))}
-              placeholder="e.g.&#10;- Payment terms must not exceed Net 60&#10;- Liability cap must be at least 1x annual fees&#10;- Governing law must be Romanian law"
-              rows={8}
-              required
-            />
-            <label className="settings__playbook-label">
-              Obligations to track
-              <span className="settings__playbook-sub">What agreements with these accounts must contain and what to follow up. Used by drafting, review and the obligations finder.</span>
-              <textarea
-                className="settings__playbook-input"
-                value={playbookForm.obligations}
-                onChange={(e) => setPlaybookForm((f) => ({ ...f, obligations: e.target.value }))}
-                placeholder="e.g.&#10;- Quarterly service report from the supplier&#10;- Annual insurance certificate"
-                rows={4}
-              />
-            </label>
-            <label className="settings__playbook-label">
-              Review criteria
-              <span className="settings__playbook-sub">What AI review should check, on top of the rules above.</span>
-              <textarea
-                className="settings__playbook-input"
-                value={playbookForm.reviewCriteria}
-                onChange={(e) => setPlaybookForm((f) => ({ ...f, reviewCriteria: e.target.value }))}
-                placeholder="e.g.&#10;- Flag any unlimited liability&#10;- Flag auto-renewal longer than 12 months"
-                rows={4}
-              />
-            </label>
-            <label className="settings__playbook-label">
-              Screening criteria
-              <span className="settings__playbook-sub">What account screening checks. Leave empty to use the default criteria.</span>
-              <textarea
-                className="settings__playbook-input"
-                value={playbookForm.screeningCriteria}
-                onChange={(e) => setPlaybookForm((f) => ({ ...f, screeningCriteria: e.target.value }))}
-                placeholder="e.g.&#10;- Tax registration number on file&#10;- No agreement past its notice deadline"
-                rows={4}
-              />
-            </label>
-            <label className="settings__playbook-label">
-              Approval rules
-              <span className="settings__playbook-sub">Who must approve, and when. The approval form can propose the chain from these rules; you still check and send it.</span>
-              <textarea
-                className="settings__playbook-input"
-                value={playbookForm.approvalRules}
-                onChange={(e) => setPlaybookForm((f) => ({ ...f, approvalRules: e.target.value }))}
-                placeholder="e.g.&#10;- Every agreement: the Legal Manager&#10;- Contract value over 50,000 EUR: also the CFO, last&#10;- Data processing agreements: also the DPO"
-                rows={4}
-              />
-            </label>
-            <div className="settings__playbook-label">
-              Allowed AI actions on the accounts this playbook is assigned to
-              <span className="settings__playbook-sub">Untick an action to block it for those accounts. When several playbooks apply, the strictest wins.</span>
-              <div className="settings__playbook-actions">
-                {AGENT_ACTIONS.map((a) => {
-                  const allowed = !playbookForm.permittedActions || playbookForm.permittedActions.includes(a.key);
-                  return (
-                    <label key={a.key} className="settings__playbook-action">
-                      <input
-                        type="checkbox"
-                        checked={allowed}
-                        onChange={(e) =>
-                          setPlaybookForm((f) => {
-                            const current = f.permittedActions || AGENT_ACTIONS.map((x) => x.key);
-                            const next = e.target.checked ? [...new Set([...current, a.key])] : current.filter((k) => k !== a.key);
-                            // Everything allowed is stored as null, so new actions are allowed by default.
-                            return { ...f, permittedActions: next.length === AGENT_ACTIONS.length ? null : next };
-                          })
-                        }
-                      />
-                      {a.label}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="settings__playbook-form-actions">
-              <button type="button" className="settings__reindex-btn settings__reindex-btn--secondary" onClick={handleCancelPlaybookEdit}>
-                Cancel
-              </button>
-              <button type="submit" className="settings__reindex-btn" disabled={savingPlaybook}>
-                {savingPlaybook ? 'Saving…' : 'Save playbook'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {loadingPlaybooks ? (
-          <p className="settings__loading">Loading…</p>
-        ) : playbooks.length === 0 && editingPlaybookId === null ? (
-          <p className="settings__card-hint">No playbooks yet - add one above.</p>
-        ) : (
-          <div className="settings__playbook-list">
-            {playbooks.map((pb) => (
-              <div key={pb.id} className="settings__playbook-card">
-                <div className="settings__playbook-card-header">
-                  <span className="settings__playbook-card-title">{pb.title}</span>
-                  <div className="settings__playbook-card-actions">
-                    <button type="button" className="settings__reindex-btn--link" onClick={() => handleStartEditPlaybook(pb)}>
-                      Edit
-                    </button>
-                    <button type="button" className="settings__reindex-btn--link settings__reindex-btn--danger" onClick={() => handleDeletePlaybook(pb.id)}>
-                      Delete
-                    </button>
-                  </div>
-                </div>
-                <p className="settings__playbook-card-body">{pb.body}</p>
-                {(pb.obligations || pb.reviewCriteria || pb.screeningCriteria || pb.approvalRules || pb.permittedActions) && (
-                  <p className="settings__playbook-sub">
-                    {[
-                      pb.obligations && 'obligations',
-                      pb.reviewCriteria && 'review criteria',
-                      pb.screeningCriteria && 'screening criteria',
-                      pb.approvalRules && 'approval rules',
-                      pb.permittedActions && `AI limited to: ${pb.permittedActions.map((k) => AGENT_ACTIONS.find((a) => a.key === k)?.label || k).join(', ') || 'nothing'}`,
-                    ].filter(Boolean).join(' · ')}
+        <div className="settings__content">
+          {current.id === 'usage' && (
+            <section className="settings__card">
+              <div className="settings__card-header">
+                <div>
+                  <h3 className="settings__card-title">Signature usage</h3>
+                  <p className="settings__card-hint">
+                    This month. {SIGNATURES_INCLUDED_PER_USER} signatures are included per active user each month.
                   </p>
+                </div>
+                {usage && (
+                  <span className={`settings__pill ${usage.over > 0 ? 'settings__pill--danger' : 'settings__pill--ok'}`}>
+                    {usage.over > 0 ? 'Over quota' : 'Within quota'}
+                  </span>
                 )}
               </div>
-            ))}
-          </div>
-        )}
-      </div>
 
-      {isAdmin && (
-      <div className="settings__card">
-        <div className="settings__card-header">
-          <h3 className="settings__card-title">Audit log</h3>
-          <span className="settings__card-hint">
-            Who viewed, created, edited, sent, or signed a record - covers actions by logged-in users; anonymous
-            actions on public approval/review links aren't attributed to anyone and so aren't logged here.
-          </span>
-        </div>
+              {loading ? (
+                <p className="settings__loading">Loading…</p>
+              ) : usage ? (
+                <>
+                  <div className="settings__usage-stats">
+                    <div className="settings__usage-stat">
+                      <span className="settings__usage-stat-label">Used</span>
+                      <span className="settings__usage-stat-value">{usage.used}</span>
+                    </div>
+                    <div className="settings__usage-stat">
+                      <span className="settings__usage-stat-label">Included</span>
+                      <span className="settings__usage-stat-value">{usage.included}</span>
+                      <span className="settings__usage-stat-sub">{usage.activeUsers} active user{usage.activeUsers === 1 ? '' : 's'}</span>
+                    </div>
+                    <div className="settings__usage-stat">
+                      <span className="settings__usage-stat-label">Over quota</span>
+                      <span className={`settings__usage-stat-value ${usage.over > 0 ? 'settings__usage-stat-value--over' : ''}`}>{usage.over}</span>
+                      {usage.over > 0 && <span className="settings__usage-stat-sub">≈ €{usage.overageCost} extra</span>}
+                    </div>
+                  </div>
+                  <div className="settings__usage-meter">
+                    <div className="settings__usage-bar-track">
+                      <div
+                        className={`settings__usage-bar-fill ${usage.over > 0 ? 'settings__usage-bar-fill--over' : ''}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <span className="settings__usage-pct">{pct}%</span>
+                  </div>
+                  {usage.over > 0 && (
+                    <p className="settings__overage-note">
+                      {usage.over} signature{usage.over === 1 ? '' : 's'} over quota this month, at €{SIGNATURE_OVERAGE_PRICE} each.
+                      Estimated extra charge: <strong>€{usage.overageCost}</strong>.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="settings__loading">Could not load usage data.</p>
+              )}
+            </section>
+          )}
 
-        {auditLogError && <p className="settings__overage-note">{auditLogError}</p>}
-
-        {loadingAuditLog ? (
-          <p className="settings__loading">Loading…</p>
-        ) : auditLog.length === 0 ? (
-          <p className="settings__card-hint">No activity logged yet.</p>
-        ) : (
-          <>
-            <div className="settings__audit-toolbar">
-              <div className="settings__audit-filters" role="group" aria-label="Filter the audit log">
-                {AUDIT_FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`settings__audit-filter ${auditFilter === f.id ? 'settings__audit-filter--active' : ''}`}
-                    onClick={() => setAuditFilter(f.id)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+          {current.id === 'reminders' && (
+            <section className="settings__card">
+              <div className="settings__card-header">
+                <div>
+                  <h3 className="settings__card-title">Expiration reminders</h3>
+                  <p className="settings__card-hint">
+                    How many days before an Activated agreement ends its creator gets an email. Runs once a day; each
+                    reminder is sent only once per agreement.
+                  </p>
+                </div>
               </div>
-              <button type="button" className="settings__reindex-btn" onClick={handleExportAuditLog}>
-                Export CSV
-              </button>
-            </div>
-            <div className="settings__audit-table-wrap">
-              <table className="settings__audit-table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Actor</th>
-                    <th>Action</th>
-                    <th>Object</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleAuditLog.slice(0, 100).map((e) => (
-                    <tr key={e.id}>
-                      <td className="settings__audit-date">{e.createdAt ? new Date(e.createdAt).toLocaleString() : ''}</td>
-                      <td>{e.actorEmail || '-'}</td>
-                      <td>
-                        <span className="settings__audit-action">{formatAuditAction(e.action)}</span>
-                      </td>
-                      <td>{e.objectLabel || e.objectType}</td>
-                      <td className="settings__audit-details" title={formatAuditDetails(e)}>{formatAuditDetails(e)}</td>
-                    </tr>
+
+              {loadingReminderDays ? (
+                <p className="settings__loading">Loading…</p>
+              ) : (
+                <>
+                  <div className="settings__timeline">
+                    <div className="settings__timeline-line" />
+                    {reminderDays.map((d) => {
+                      const max = Math.max(...reminderDays, 30);
+                      return (
+                        <span key={d} className="settings__timeline-dot" style={{ left: `${100 - (d / max) * 92}%` }} title={`${d} days before`} />
+                      );
+                    })}
+                    <span className="settings__timeline-end">End date</span>
+                  </div>
+
+                  <div className="settings__reminder-days">
+                    {reminderDays.length === 0 ? (
+                      <span className="settings__card-hint">No reminders set, so agreements get no expiry emails.</span>
+                    ) : (
+                      reminderDays.map((d) => (
+                        <span key={d} className="settings__reminder-chip">
+                          {d} day{d === 1 ? '' : 's'} before
+                          <button
+                            type="button"
+                            className="settings__reminder-chip-remove"
+                            onClick={() => handleRemoveReminderDay(d)}
+                            aria-label={`Remove ${d}-day reminder`}
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="settings__reminder-add">
+                    <span className="settings__field-label">Add a reminder</span>
+                    <div className="settings__reminder-add-row">
+                      <div className="settings__number-input">
+                        <input
+                          type="number"
+                          min="1"
+                          className="settings__input"
+                          placeholder="60"
+                          value={newReminderDay}
+                          onChange={(e) => setNewReminderDay(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddReminderDay(); } }}
+                        />
+                        <span>days before</span>
+                      </div>
+                      <button type="button" className="settings__btn settings__btn--secondary" onClick={handleAddReminderDay}>
+                        Add
+                      </button>
+                    </div>
+                    <div className="settings__presets">
+                      {[90, 60, 30, 14, 7].filter((d) => !reminderDays.includes(d)).map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          className="settings__preset"
+                          onClick={() => {
+                            setReminderDays((prev) => [...prev, d].sort((a, b) => b - a));
+                            setReminderDaysSaved(false);
+                          }}
+                        >
+                          + {d} days
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="settings__card-footer">
+                    {reminderDaysSaved && <span className="settings__saved">✓ Saved</span>}
+                    <button type="button" className="settings__btn" onClick={handleSaveReminderDays} disabled={savingReminderDays}>
+                      {savingReminderDays ? 'Saving…' : 'Save reminders'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {current.id === 'search' && (
+            <section className="settings__card">
+              <div className="settings__card-header">
+                <div>
+                  <h3 className="settings__card-title"><AskELabel /> search index</h3>
+                  <p className="settings__card-hint">
+                    Powers search by meaning in <AskELabel />, across agreements, accounts, templates and clauses. New and
+                    edited records are indexed on their own; reindex everything at once only when needed, for example
+                    before a demo.
+                  </p>
+                </div>
+              </div>
+
+              <div className="settings__index-box">
+                {reindexing ? (
+                  <>
+                    <div className="settings__usage-meter">
+                      <div className="settings__usage-bar-track">
+                        <div
+                          className="settings__usage-bar-fill"
+                          style={{ width: `${reindexTotal > 0 ? Math.round((reindexDone / reindexTotal) * 100) : 0}%` }}
+                        />
+                      </div>
+                      <span className="settings__usage-pct">{reindexDone}/{reindexTotal}</span>
+                    </div>
+                    <p className="settings__card-hint">
+                      Indexing one record at a time{reindexFailed > 0 ? ` (${reindexFailed} failed)` : ''}. You can keep working.
+                    </p>
+                  </>
+                ) : reindexFinished ? (
+                  <p className={reindexFailed > 0 ? 'settings__overage-note' : 'settings__success-note'}>
+                    Done: indexed {reindexDone - reindexFailed} of {reindexTotal} record{reindexTotal === 1 ? '' : 's'}
+                    {reindexFailed > 0 ? `, ${reindexFailed} failed (details in the browser console).` : '.'}
+                  </p>
+                ) : (
+                  <p className="settings__card-hint">The index is kept up to date automatically.</p>
+                )}
+                <button type="button" className="settings__btn" onClick={handleReindexAll} disabled={reindexing}>
+                  {reindexing ? 'Indexing…' : 'Reindex everything'}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {current.id === 'playbooks' && (
+            <section className="settings__card">
+              <div className="settings__card-header">
+                <div>
+                  <h3 className="settings__card-title">Playbooks</h3>
+                  <p className="settings__card-hint">
+                    Your organization's rules. Assign them to accounts from the account's Playbook tab; drafting, AI
+                    review, screening, obligations and approvals then follow them.
+                  </p>
+                </div>
+                {editingPlaybookId === null && (
+                  <button type="button" className="settings__btn" onClick={handleStartNewPlaybook}>
+                    + New playbook
+                  </button>
+                )}
+              </div>
+
+              {editingPlaybookId !== null && (
+                <form className="settings__playbook-form" onSubmit={handleSavePlaybook}>
+                  <h4 className="settings__form-title">{editingPlaybookId === 'new' ? 'New playbook' : 'Edit playbook'}</h4>
+                  {playbookError && <p className="settings__overage-note">{playbookError}</p>}
+
+                  <label className="settings__field">
+                    <span className="settings__field-label">Name</span>
+                    <input
+                      type="text"
+                      className="settings__input"
+                      placeholder="e.g. Procurement rules"
+                      value={playbookForm.title}
+                      onChange={(e) => setPlaybookForm((f) => ({ ...f, title: e.target.value }))}
+                      required
+                    />
+                  </label>
+
+                  <label className="settings__field">
+                    <span className="settings__field-label">Rules</span>
+                    <span className="settings__field-sub">The positions your agreements must respect. One per line.</span>
+                    <textarea
+                      className="settings__input settings__textarea"
+                      value={playbookForm.body}
+                      onChange={(e) => setPlaybookForm((f) => ({ ...f, body: e.target.value }))}
+                      placeholder={'- Payment terms must not exceed Net 60\n- Liability cap must be at least 1x annual fees\n- Governing law must be Romanian law'}
+                      rows={7}
+                      required
+                    />
+                  </label>
+
+                  <div className="settings__form-grid">
+                    <label className="settings__field">
+                      <span className="settings__field-label">Obligations to track</span>
+                      <span className="settings__field-sub">What to follow up. Used by drafting, review and the obligations finder.</span>
+                      <textarea
+                        className="settings__input settings__textarea"
+                        value={playbookForm.obligations}
+                        onChange={(e) => setPlaybookForm((f) => ({ ...f, obligations: e.target.value }))}
+                        placeholder={'- Quarterly service report from the supplier\n- Annual insurance certificate'}
+                        rows={4}
+                      />
+                    </label>
+                    <label className="settings__field">
+                      <span className="settings__field-label">Review criteria</span>
+                      <span className="settings__field-sub">What AI review checks, on top of the rules.</span>
+                      <textarea
+                        className="settings__input settings__textarea"
+                        value={playbookForm.reviewCriteria}
+                        onChange={(e) => setPlaybookForm((f) => ({ ...f, reviewCriteria: e.target.value }))}
+                        placeholder={'- Flag any unlimited liability\n- Flag auto-renewal longer than 12 months'}
+                        rows={4}
+                      />
+                    </label>
+                    <label className="settings__field">
+                      <span className="settings__field-label">Screening criteria</span>
+                      <span className="settings__field-sub">What account screening checks. Empty = default criteria.</span>
+                      <textarea
+                        className="settings__input settings__textarea"
+                        value={playbookForm.screeningCriteria}
+                        onChange={(e) => setPlaybookForm((f) => ({ ...f, screeningCriteria: e.target.value }))}
+                        placeholder={'- Tax registration number on file\n- No agreement past its notice deadline'}
+                        rows={4}
+                      />
+                    </label>
+                    <label className="settings__field">
+                      <span className="settings__field-label">Approval rules</span>
+                      <span className="settings__field-sub">Who approves and when. The approval form proposes the chain from these.</span>
+                      <textarea
+                        className="settings__input settings__textarea"
+                        value={playbookForm.approvalRules}
+                        onChange={(e) => setPlaybookForm((f) => ({ ...f, approvalRules: e.target.value }))}
+                        placeholder={'- Every agreement: the Legal Manager\n- Over 50,000 EUR: also the CFO, last'}
+                        rows={4}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="settings__field">
+                    <span className="settings__field-label">Allowed AI actions</span>
+                    <span className="settings__field-sub">
+                      On the accounts this playbook is assigned to. Untick an action to block it; when several playbooks
+                      apply, the strictest wins.
+                    </span>
+                    <div className="settings__toggles">
+                      {AGENT_ACTIONS.map((a) => {
+                        const allowed = !playbookForm.permittedActions || playbookForm.permittedActions.includes(a.key);
+                        return (
+                          <label key={a.key} className={`settings__toggle ${allowed ? 'settings__toggle--on' : ''}`}>
+                            <input
+                              type="checkbox"
+                              checked={allowed}
+                              onChange={(e) =>
+                                setPlaybookForm((f) => {
+                                  const current = f.permittedActions || AGENT_ACTIONS.map((x) => x.key);
+                                  const next = e.target.checked ? [...new Set([...current, a.key])] : current.filter((k) => k !== a.key);
+                                  // Everything allowed is stored as null, so new actions are allowed by default.
+                                  return { ...f, permittedActions: next.length === AGENT_ACTIONS.length ? null : next };
+                                })
+                              }
+                            />
+                            {a.label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="settings__card-footer">
+                    <button type="button" className="settings__btn settings__btn--secondary" onClick={handleCancelPlaybookEdit}>
+                      Cancel
+                    </button>
+                    <button type="submit" className="settings__btn" disabled={savingPlaybook}>
+                      {savingPlaybook ? 'Saving…' : 'Save playbook'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {loadingPlaybooks ? (
+                <p className="settings__loading">Loading…</p>
+              ) : playbooks.length === 0 && editingPlaybookId === null ? (
+                <div className="settings__empty">
+                  <p>No playbooks yet. Create one to give the AI your organization's rules.</p>
+                </div>
+              ) : (
+                <div className="settings__playbook-list">
+                  {playbooks.map((pb) => (
+                    <article key={pb.id} className={`settings__playbook-card ${editingPlaybookId === pb.id ? 'settings__playbook-card--editing' : ''}`}>
+                      <div className="settings__playbook-card-header">
+                        <span className="settings__playbook-card-title">{pb.title}</span>
+                        <div className="settings__playbook-card-actions">
+                          <button type="button" className="settings__link" onClick={() => handleStartEditPlaybook(pb)}>Edit</button>
+                          <button type="button" className="settings__link settings__link--danger" onClick={() => handleDeletePlaybook(pb.id)}>Delete</button>
+                        </div>
+                      </div>
+                      <p className="settings__playbook-card-body">{pb.body}</p>
+                      {playbookTags(pb).length > 0 && (
+                        <div className="settings__tags">
+                          {playbookTags(pb).map((t) => <span key={t} className="settings__tag">{t}</span>)}
+                        </div>
+                      )}
+                    </article>
                   ))}
-                </tbody>
-              </table>
-            </div>
-            {visibleAuditLog.length === 0 && (
-              <p className="settings__card-hint">Nothing matches this filter.</p>
-            )}
-            {visibleAuditLog.length > 100 && (
-              <p className="settings__card-hint">Showing the 100 most recent - use Export CSV for the full list.</p>
-            )}
-          </>
-        )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {current.id === 'audit' && (
+            <section className="settings__card">
+              <div className="settings__card-header">
+                <div>
+                  <h3 className="settings__card-title">Audit log</h3>
+                  <p className="settings__card-hint">
+                    Who viewed, created, edited, sent or signed a record. Answers given through public approval and review
+                    links are not tied to a signed-in user, so they are not listed here.
+                  </p>
+                </div>
+                {auditLog.length > 0 && (
+                  <button type="button" className="settings__btn settings__btn--secondary" onClick={handleExportAuditLog}>
+                    Export CSV
+                  </button>
+                )}
+              </div>
+
+              {auditLogError && <p className="settings__overage-note">{auditLogError}</p>}
+
+              {loadingAuditLog ? (
+                <p className="settings__loading">Loading…</p>
+              ) : auditLog.length === 0 ? (
+                <p className="settings__card-hint">No activity logged yet.</p>
+              ) : (
+                <>
+                  <div className="settings__audit-toolbar">
+                    <div className="settings__segmented" role="group" aria-label="Filter the audit log">
+                      {AUDIT_FILTERS.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className={`settings__segment ${auditFilter === f.id ? 'settings__segment--active' : ''}`}
+                          onClick={() => setAuditFilter(f.id)}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      className="settings__input settings__audit-search"
+                      placeholder="Search by person, action or record"
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="settings__audit-table-wrap">
+                    <table className="settings__audit-table">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Who</th>
+                          <th>Action</th>
+                          <th>Record</th>
+                          <th>Details</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {searchedAuditLog.slice(0, 100).map((e) => (
+                          <tr key={e.id}>
+                            <td className="settings__audit-date">{e.createdAt ? new Date(e.createdAt).toLocaleString() : ''}</td>
+                            <td>{e.actorEmail || '-'}</td>
+                            <td>
+                              <span className={`settings__audit-action settings__audit-action--${e.action === 'viewed' ? 'view' : e.action === 'deleted' ? 'delete' : 'change'}`}>
+                                {formatAuditAction(e.action)}
+                              </span>
+                            </td>
+                            <td className="settings__audit-object">{e.objectLabel || e.objectType}</td>
+                            <td className="settings__audit-details" title={formatAuditDetails(e)}>{formatAuditDetails(e)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {searchedAuditLog.length === 0 && <p className="settings__card-hint">Nothing matches.</p>}
+                  {searchedAuditLog.length > 100 && (
+                    <p className="settings__card-hint">Showing the 100 most recent. Export CSV for the full list.</p>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+        </div>
       </div>
-      )}
     </div>
   );
 }

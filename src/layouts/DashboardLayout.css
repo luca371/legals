@@ -117,3 +117,7 @@
     opacity: 1;
   }
 }
+
+.dashboard__bell-anchor {
+  display: inline-flex;
+}

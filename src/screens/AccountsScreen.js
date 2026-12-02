@@ -2,25 +2,14 @@ import { useEffect, useState, useMemo } from 'react';
 import { useConfirm } from '../components/ConfirmProvider';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
-import { listAccounts, createAccount, deleteAccount, getObjectSchema, listAgreements, logAuditEvent } from '../supabase';
-import { indexObject } from '../embeddingsApi';
+import { listAccounts, deleteAccount, listAgreements, logAuditEvent } from '../supabase';
 import { syncAccountsFromSalesforce } from '../salesforceApi';
 import NoticeModal from '../components/NoticeModal';
+import CreateAccountModal from '../components/CreateAccountModal';
 import { computeHealthByAccount } from '../healthScore';
 import './AccountsScreen.css';
 
 const STATUS_OPTIONS = ['Active', 'Inactive'];
-
-const EMPTY_FORM = {
-  name: '',
-  country: '',
-  city: '',
-  address: '',
-  taxRegistrationNumber: '',
-  abbreviation: '',
-  registeredOffice: '',
-  status: 'Active',
-};
 
 function ChevronIcon() {
   return (
@@ -45,7 +34,6 @@ function AccountsScreen() {
 
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [customFieldDefs, setCustomFieldDefs] = useState([]);
   const [healthByAccount, setHealthByAccount] = useState(new Map());
 
   const [search, setSearch] = useState('');
@@ -53,10 +41,6 @@ function AccountsScreen() {
   const [filterCountry, setFilterCountry] = useState('');
 
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [customValues, setCustomValues] = useState({});
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState(null);
   const { isAdmin, canWrite } = useAuth();
@@ -72,14 +56,6 @@ function AccountsScreen() {
     }
   };
 
-  const loadSchema = async () => {
-    try {
-      setCustomFieldDefs(await getObjectSchema('account'));
-    } catch (err) {
-      console.error('Failed to load account schema:', err);
-    }
-  };
-
   const loadHealth = async () => {
     try {
       const agreements = await listAgreements();
@@ -91,7 +67,6 @@ function AccountsScreen() {
 
   useEffect(() => {
     loadAccounts();
-    loadSchema();
     loadHealth();
   }, []);
 
@@ -127,50 +102,7 @@ function AccountsScreen() {
     setFilterCountry('');
   };
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setForm((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleCustomChange = (fieldId, value) => {
-    setCustomValues((prev) => ({ ...prev, [fieldId]: value }));
-  };
-
-  const handleOpenCreate = () => {
-    setForm(EMPTY_FORM);
-    setCustomValues({});
-    setError('');
-    setShowForm(true);
-  };
-
-  const handleCloseForm = () => {
-    setShowForm(false);
-    setForm(EMPTY_FORM);
-    setCustomValues({});
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-
-    if (!form.name.trim() || !form.country.trim() || !form.city.trim() || !form.address.trim() || !form.taxRegistrationNumber.trim()) {
-      setError('Please fill in all required fields.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const created = await createAccount({ ...form, customFields: customValues });
-      indexObject('account', created.id).catch((err) => console.warn('Background indexing failed:', err));
-      handleCloseForm();
-      await loadAccounts();
-    } catch (err) {
-      console.error('Failed to save account:', err);
-      setError('Something went wrong while saving the account.');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const handleOpenCreate = () => setShowForm(true);
 
   const handleDelete = async (account, e) => {
     e.stopPropagation();
@@ -182,23 +114,6 @@ function AccountsScreen() {
       console.error('Failed to delete account:', err);
       alert('Could not delete the account. Please try again.');
     }
-  };
-
-  const renderCustomFieldInput = (field) => {
-    const value = customValues[field.id] ?? '';
-    if (field.type === 'dropdown') {
-      return (
-        <select className="acc__input" value={value} onChange={(e) => handleCustomChange(field.id, e.target.value)}>
-          <option value="">- Select -</option>
-          {(field.options || []).map((opt) => (
-            <option key={opt} value={opt}>{opt}</option>
-          ))}
-        </select>
-      );
-    }
-    if (field.type === 'number') return <input type="number" className="acc__input" value={value} onChange={(e) => handleCustomChange(field.id, e.target.value)} />;
-    if (field.type === 'date') return <input type="date" className="acc__input" value={value} onChange={(e) => handleCustomChange(field.id, e.target.value)} />;
-    return <input type="text" className="acc__input" value={value} onChange={(e) => handleCustomChange(field.id, e.target.value)} />;
   };
 
   const handleSalesforceSync = async () => {
@@ -349,81 +264,7 @@ function AccountsScreen() {
         </div>
       )}
 
-      {showForm && (
-        <div className="acc__modal-backdrop" onClick={handleCloseForm}>
-          <form className="acc__modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
-            <div className="acc__modal-scroll">
-              <h3 className="acc__modal-title">Create account</h3>
-
-              {error && <p className="acc__error">{error}</p>}
-
-              <div className="acc__form-grid">
-                <div className="acc__field acc__field--full">
-                  <label className="acc__label" htmlFor="name">Account name</label>
-                  <input id="name" name="name" className="acc__input" value={form.name} onChange={handleChange} required />
-                </div>
-
-                <div className="acc__field">
-                  <label className="acc__label" htmlFor="country">Country</label>
-                  <input id="country" name="country" className="acc__input" value={form.country} onChange={handleChange} required />
-                </div>
-
-                <div className="acc__field">
-                  <label className="acc__label" htmlFor="city">City</label>
-                  <input id="city" name="city" className="acc__input" value={form.city} onChange={handleChange} required />
-                </div>
-
-                <div className="acc__field acc__field--full">
-                  <label className="acc__label" htmlFor="address">Address</label>
-                  <input id="address" name="address" className="acc__input" value={form.address} onChange={handleChange} required />
-                </div>
-
-                <div className="acc__field">
-                  <label className="acc__label" htmlFor="taxRegistrationNumber">Tax registration number</label>
-                  <input id="taxRegistrationNumber" name="taxRegistrationNumber" className="acc__input" value={form.taxRegistrationNumber} onChange={handleChange} required />
-                </div>
-
-                <div className="acc__field">
-                  <label className="acc__label" htmlFor="status">Status</label>
-                  <select id="status" name="status" className="acc__input" value={form.status} onChange={handleChange}>
-                    {STATUS_OPTIONS.map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="acc__field">
-                  <label className="acc__label" htmlFor="abbreviation">
-                    Abbreviation <span className="acc__label-hint">(optional)</span>
-                  </label>
-                  <input id="abbreviation" name="abbreviation" className="acc__input" value={form.abbreviation} onChange={handleChange} />
-                </div>
-
-                <div className="acc__field">
-                  <label className="acc__label" htmlFor="registeredOffice">
-                    Registered office <span className="acc__label-hint">(optional)</span>
-                  </label>
-                  <input id="registeredOffice" name="registeredOffice" className="acc__input" value={form.registeredOffice} onChange={handleChange} />
-                </div>
-
-                {customFieldDefs.map((field) => (
-                  <div key={field.id} className="acc__field">
-                    <label className="acc__label">{field.label}</label>
-                    {renderCustomFieldInput(field)}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="acc__modal-actions">
-              <button type="button" className="acc__btn-secondary" onClick={handleCloseForm}>Cancel</button>
-              <button type="submit" className="acc__btn-primary" disabled={saving}>
-                {saving ? 'Saving…' : 'Create account'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {showForm && <CreateAccountModal onClose={() => setShowForm(false)} onCreated={loadAccounts} />}
       <NoticeModal notice={notice} onClose={() => setNotice(null)} />
     </div>
   );

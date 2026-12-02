@@ -15,6 +15,8 @@ import {
   deleteClause,
 } from '../supabase';
 import { analyzeTemplateWithAI, suggestClausesWithAI, analyzeClauseWithAI } from '../aiApi';
+import { useAuth } from '../AuthContext';
+import { featureOn } from '../aiFeatures';
 import { indexObject, semanticSearch } from '../embeddingsApi';
 import './TemplateBuildScreen.css';
 import { sanitizeDocumentHtml } from '../sanitizeHtml';
@@ -119,7 +121,7 @@ function BackIcon() {
   );
 }
 
-async function buildFieldGroups() {
+export async function buildFieldGroups() {
   const agreementCustom = await getObjectSchema('agreement');
   const templateCustom = await getObjectSchema('template');
 
@@ -164,6 +166,8 @@ async function buildFieldGroups() {
 }
 
 function TemplateBuildScreen() {
+  const { aiFeatures } = useAuth();
+  const draftingOn = featureOn(aiFeatures, 'drafting');
   const confirm = useConfirm();
   const [view, setView] = useState('list');
   const [templates, setTemplates] = useState([]);
@@ -248,12 +252,20 @@ function TemplateBuildScreen() {
     if (view === 'list') loadTemplates();
   }, [view]);
 
+  // Fills the editor with the document, also when the builder is shown again
+  // after going back to the details form (the editor is a new element then).
   useEffect(() => {
-    if (htmlContent && editableRef.current && !editableRef.current.dataset.loaded) {
+    if (view === 'builder' && htmlContent && editableRef.current && !editableRef.current.dataset.loaded) {
       editableRef.current.innerHTML = sanitizeDocumentHtml(htmlContent);
       editableRef.current.dataset.loaded = 'true';
     }
-  }, [htmlContent]);
+  }, [htmlContent, view]);
+
+  // Leaving the document for the details form keeps every edit made so far.
+  const backToDetails = () => {
+    if (editableRef.current) setHtmlContent(editableRef.current.innerHTML);
+    setView('setup');
+  };
 
   const handleMetaChange = (e) => {
     const { name, value } = e.target;
@@ -316,7 +328,7 @@ function TemplateBuildScreen() {
     if (editableRef.current) delete editableRef.current.dataset.loaded;
     setHtmlContent(template.contentHtml || '');
     setFileName(template.name);
-    setView('builder');
+    setView('setup');
   };
 
   const handleContinueToUpload = async (e) => {
@@ -444,6 +456,28 @@ function TemplateBuildScreen() {
     if (!field) return;
     insertPlaceholderAtPoint(field, e.clientX, e.clientY);
     draggedFieldRef.current = null;
+  };
+
+  // Edit mode: save the name, type, subtype and language without opening the
+  // document (its content is kept as saved).
+  const handleSaveDetails = async () => {
+    if (!meta.name.trim() || !meta.agreementType.trim() || !meta.agreementSubtype.trim()) {
+      setError('Please fill in name, agreement type, and subtype.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const contentHtml = htmlContent || '';
+      await updateTemplate(editingTemplateId, { ...meta, contentHtml, fieldsUsed: extractPlaceholders(contentHtml) });
+      indexObject('template', editingTemplateId).catch((err) => console.warn('Background indexing failed:', err));
+      setView('list');
+    } catch (err) {
+      console.error('Failed to save template details:', err);
+      setError('Something went wrong while saving the template.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSave = async () => {
@@ -823,8 +857,12 @@ function TemplateBuildScreen() {
         </button>
 
         <div className="tpl__setup-card">
-          <h2 className="tpl__title">New template</h2>
-          <p className="tpl__subtitle">This information is used later to find the right template when generating an agreement.</p>
+          <h2 className="tpl__title">{editingTemplateId ? 'Edit template' : 'New template'}</h2>
+          <p className="tpl__subtitle">
+            {editingTemplateId
+              ? 'Change the details, then continue to the document. The document stays as it is until you change it.'
+              : 'This information is used later to find the right template when generating an agreement.'}
+          </p>
 
           {error && <p className="tpl__error">{error}</p>}
 
@@ -886,7 +924,16 @@ function TemplateBuildScreen() {
               </div>
             </div>
 
-            <button type="submit" className="tpl__btn-primary tpl__btn-full">Continue to upload</button>
+            <div className="tpl__setup-actions">
+              {editingTemplateId && (
+                <button type="button" className="tpl__btn-secondary" onClick={handleSaveDetails} disabled={saving}>
+                  {saving ? 'Saving…' : 'Save details only'}
+                </button>
+              )}
+              <button type="submit" className="tpl__btn-primary">
+                {htmlContent ? 'Continue to the document' : 'Continue to upload'}
+              </button>
+            </div>
           </form>
         </div>
       </div>
@@ -896,8 +943,8 @@ function TemplateBuildScreen() {
   return (
     <div className="tpl tpl--builder">
       <div className="tpl__builder-topbar">
-        <button className="tpl__back" onClick={() => setView('setup')}>
-          <BackIcon /> Back
+        <button className="tpl__back" onClick={backToDetails}>
+          <BackIcon /> Details
         </button>
         <div className="tpl__builder-meta">
           <strong>{meta.name}</strong>
@@ -909,9 +956,11 @@ function TemplateBuildScreen() {
           <button className="tpl__btn-secondary" onClick={handleOpenLibraryModal} disabled={!htmlContent}>
             Clause library
           </button>
-          <button className="tpl__btn-secondary" onClick={handleOpenClausesModal} disabled={!htmlContent}>
-            Suggest clauses
-          </button>
+          {draftingOn && (
+            <button className="tpl__btn-secondary" onClick={handleOpenClausesModal} disabled={!htmlContent}>
+              Suggest clauses
+            </button>
+          )}
           <button className="tpl__btn-primary" onClick={handleSave} disabled={saving || !htmlContent}>
             {saving ? 'Saving…' : 'Save template'}
           </button>
@@ -938,14 +987,16 @@ function TemplateBuildScreen() {
             <div className="tpl__sidebar-header">
               <h3 className="tpl__sidebar-title">Drag a field into the document</h3>
               <p className="tpl__sidebar-hint">Fields come from Agreement and Template object schemas.</p>
-              <button
-                type="button"
-                className="tpl__ai-btn"
-                onClick={handleSuggestFields}
-                disabled={loadingFieldSuggestions || allFlatFields.length === 0}
-              >
-                {loadingFieldSuggestions ? 'Scanning document…' : 'Suggest fields with AI'}
-              </button>
+              {draftingOn && (
+                <button
+                  type="button"
+                  className="tpl__ai-btn"
+                  onClick={handleSuggestFields}
+                  disabled={loadingFieldSuggestions || allFlatFields.length === 0}
+                >
+                  {loadingFieldSuggestions ? 'Scanning document…' : 'Suggest fields with AI'}
+                </button>
+              )}
               {fieldSuggestionsError && <p className="tpl__ai-error">{fieldSuggestionsError}</p>}
             </div>
 

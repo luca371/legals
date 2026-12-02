@@ -20,11 +20,12 @@ import {
   logAuditEvent,
 } from '../supabase';
 import { PROFILES, PROFILE_LABELS } from '../AuthContext';
-import SalesforceConnection from '../components/SalesforceConnection';
+import IntegrationsPanel from '../components/IntegrationsPanel';
 import AiFeaturesPanel from '../components/AiFeaturesPanel';
 import AutomationPanel from '../components/AutomationPanel';
 import AgentActivityPanel from '../components/AgentActivityPanel';
 import './AdminScreen.css';
+import './AdminObjects.css';
 
 const EMPTY_FORM = {
   firstName: '',
@@ -86,18 +87,50 @@ const OBJECT_ICONS = {
   ),
 };
 
+const OBJECT_DESCRIPTIONS = {
+  account: 'Companies you sign with',
+  agreement: 'Contracts and their lifecycle',
+  template: 'Starting points for drafting',
+};
+
 const FIELD_TYPES = [
-  { value: 'text', label: 'Text' },
-  { value: 'number', label: 'Number' },
-  { value: 'date', label: 'Date' },
-  { value: 'dropdown', label: 'Dropdown' },
-  { value: 'lookup', label: 'Lookup' },
+  { value: 'text', label: 'Text', desc: 'Any short text, like a PO number', example: 'e.g. PO-2026-0142' },
+  { value: 'number', label: 'Number', desc: 'Amounts, counts, percentages', example: 'e.g. 45000' },
+  { value: 'date', label: 'Date', desc: 'A day in the calendar', example: 'dd/mm/yyyy' },
+  { value: 'dropdown', label: 'Dropdown', desc: 'One choice from a fixed list', example: 'Choose…' },
+  { value: 'lookup', label: 'Lookup', desc: 'A link to another record', example: 'Search…' },
 ];
 
-function fieldTypeDisplay(f) {
-  if (f.type === 'dropdown') return `Dropdown (${(f.options || []).join(', ')})`;
-  if (f.type === 'lookup') return `Lookup to ${OBJECT_LABELS[f.lookupTarget] || '-'}`;
-  return FIELD_TYPES.find((t) => t.value === f.type)?.label || f.type;
+const FIELD_TYPE_ICONS = {
+  text: (
+    <svg viewBox="0 0 24 24" fill="none"><path d="M5 6h14M12 6v13M9 19h6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+  ),
+  number: (
+    <svg viewBox="0 0 24 24" fill="none"><path d="M9 4L7 20M17 4l-2 16M4.5 9h15M3.5 15h15" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+  ),
+  date: (
+    <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" strokeWidth="1.7" /><path d="M4 10h16M8.5 3v4M15.5 3v4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+  ),
+  dropdown: (
+    <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="6" width="17" height="12" rx="2" stroke="currentColor" strokeWidth="1.7" /><path d="M13.5 11l2 2 2-2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /><path d="M7 12h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+  ),
+  lookup: (
+    <svg viewBox="0 0 24 24" fill="none"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+  ),
+  mapping: (
+    <svg viewBox="0 0 24 24" fill="none"><circle cx="6" cy="12" r="2.2" stroke="currentColor" strokeWidth="1.7" /><circle cx="18" cy="6" r="2.2" stroke="currentColor" strokeWidth="1.7" /><circle cx="18" cy="18" r="2.2" stroke="currentColor" strokeWidth="1.7" /><path d="M8 11l8-4M8 13l8 4" stroke="currentColor" strokeWidth="1.7" /></svg>
+  ),
+};
+
+// Which icon a built-in field gets, from its description.
+function builtInKind(f) {
+  if (f.isMap) return 'mapping';
+  const t = String(f.type).toLowerCase();
+  if (t.startsWith('dropdown')) return 'dropdown';
+  if (t.startsWith('lookup')) return 'lookup';
+  if (t.startsWith('date')) return 'date';
+  if (t.startsWith('number')) return 'number';
+  return 'text';
 }
 
 function AdminScreen() {
@@ -112,6 +145,8 @@ function AdminScreen() {
   // ---- Users state ----
   const [users, setUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
+  const [userSearch, setUserSearch] = useState('');
+  const [userFilter, setUserFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -143,6 +178,14 @@ function AdminScreen() {
   const [savingMap, setSavingMap] = useState(false);
 
   const isEditMode = editingUser !== null;
+
+  const userQuery = userSearch.trim().toLowerCase();
+  const visibleUsers = users.filter((u) => {
+    if (userFilter === 'inactive' && u.isActive !== false) return false;
+    if (userFilter && userFilter !== 'inactive' && u.profile !== userFilter) return false;
+    if (!userQuery) return true;
+    return `${u.firstName || ''} ${u.lastName || ''} ${u.email || ''} ${u.role || ''} ${u.department || ''}`.toLowerCase().includes(userQuery);
+  });
 
   // ---------- Users ----------
   const loadUsers = async () => {
@@ -473,7 +516,7 @@ function AdminScreen() {
       {successMsg && <div className="admin__toast">{successMsg}</div>}
 
       {/* ---- Integrations tab ---- */}
-      {tab === 'integrations' && <SalesforceConnection />}
+      {tab === 'integrations' && <IntegrationsPanel />}
 
       {/* ---- AI features tab ---- */}
       {tab === 'ai' && <AiFeaturesPanel />}
@@ -482,106 +525,223 @@ function AdminScreen() {
 
       {/* ---- Users tab ---- */}
       {tab === 'users' && (
-        <div className="admin__panel">
-          <div className="admin__panel-header">
-            <h2 className="admin__panel-title">Users</h2>
-            <button className="admin__add-btn" onClick={handleOpenAddForm}>+ Add user</button>
+        <div className="usr">
+          <header className="usr__header">
+            <div>
+              <h2 className="usr__title">Users</h2>
+              <p className="usr__subtitle">Who can sign in, and what they can do. Admins also manage settings, users and integrations.</p>
+            </div>
+            <button type="button" className="obj__btn" onClick={handleOpenAddForm}>
+              <span aria-hidden="true">+</span> Add user
+            </button>
+          </header>
+
+          <div className="usr__stats">
+            {[
+              { key: '', label: 'All users', value: users.length },
+              { key: 'admin', label: 'Admins', value: users.filter((u) => u.profile === 'admin').length },
+              { key: 'writer', label: 'Writers', value: users.filter((u) => u.profile === 'writer').length },
+              { key: 'reader', label: 'Readers', value: users.filter((u) => u.profile === 'reader').length },
+              { key: 'inactive', label: 'Inactive', value: users.filter((u) => u.isActive === false).length },
+            ].map((st) => (
+              <button
+                key={st.label}
+                type="button"
+                className={`usr__stat ${userFilter === st.key ? 'usr__stat--active' : ''}`}
+                onClick={() => setUserFilter(st.key)}
+              >
+                <span className="usr__stat-label">{st.label}</span>
+                <span className="usr__stat-value">{st.value}</span>
+              </button>
+            ))}
           </div>
 
-          {loadingUsers ? (
-            <p className="admin__empty">Loading…</p>
-          ) : users.length === 0 ? (
-            <p className="admin__empty">No users yet. Add the first one.</p>
-          ) : (
-            <div className="admin__table-wrap">
-              <table className="admin__table">
-                <thead>
-                  <tr><th>Name</th><th>Email</th><th>Role</th><th>Profile</th><th>Department</th><th>ID</th><th>Status</th><th></th></tr>
-                </thead>
-                <tbody>
-                  {users.map((u) => (
-                    <tr key={u.id}>
-                      <td>{u.firstName} {u.lastName}</td>
-                      <td>{u.email}</td>
-                      <td>{u.role}</td>
-                      <td>
-                        <span className={`admin__profile admin__profile--${u.profile}`}>{PROFILE_LABELS[u.profile] || u.profile}</span>
-                      </td>
-                      <td>{u.department || '-'}</td>
-                      <td>{u.employeeId || '-'}</td>
-                      <td>
-                        <span className={`admin__status ${u.isActive === false ? 'admin__status--inactive' : 'admin__status--active'}`}>
-                          {u.isActive === false ? 'Inactive' : 'Active'}
-                        </span>
-                      </td>
-                      <td className="admin__actions-cell">
-                        <button className="admin__dots-btn" onClick={(e) => handleToggleMenu(e, u)} aria-label="User actions">⋯</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <div className="usr__card">
+            <div className="usr__toolbar">
+              <input
+                className="obj__input usr__search"
+                placeholder="Search by name, email, role or department"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+              />
             </div>
-          )}
+
+            {loadingUsers ? (
+              <p className="admin__empty">Loading…</p>
+            ) : users.length === 0 ? (
+              <p className="admin__empty">No users yet. Add the first one.</p>
+            ) : visibleUsers.length === 0 ? (
+              <p className="admin__empty">Nobody matches.</p>
+            ) : (
+              <div className="usr__table-wrap">
+                <table className="usr__table">
+                  <thead>
+                    <tr><th>User</th><th>Role</th><th>Profile</th><th>Department</th><th>ID</th><th>Status</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    {visibleUsers.map((u) => (
+                      <tr key={u.id} className={u.isActive === false ? 'usr__row--inactive' : ''}>
+                        <td>
+                          <div className="usr__person">
+                            <span className={`usr__avatar usr__avatar--${u.profile}`}>
+                              {`${(u.firstName || u.email || '?')[0] || ''}${(u.lastName || '')[0] || ''}`.toUpperCase()}
+                            </span>
+                            <div className="usr__person-text">
+                              <span className="usr__name">
+                                {u.firstName} {u.lastName}
+                                {u.id === selfId && <span className="usr__you">You</span>}
+                              </span>
+                              <span className="usr__email">{u.email}</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td>{u.role || <span className="usr__muted">-</span>}</td>
+                        <td>
+                          <span className={`admin__profile admin__profile--${u.profile}`}>{PROFILE_LABELS[u.profile] || u.profile}</span>
+                        </td>
+                        <td>{u.department || <span className="usr__muted">-</span>}</td>
+                        <td>{u.employeeId || <span className="usr__muted">-</span>}</td>
+                        <td>
+                          <span className={`usr__status ${u.isActive === false ? 'usr__status--off' : 'usr__status--on'}`}>
+                            {u.isActive === false ? 'Inactive' : 'Active'}
+                          </span>
+                        </td>
+                        <td className="admin__actions-cell">
+                          <button className="obj__icon-btn" onClick={(e) => handleToggleMenu(e, u)} aria-label="User actions" title="Actions">
+                            <svg viewBox="0 0 24 24" fill="none"><circle cx="5.5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="18.5" cy="12" r="1.6" fill="currentColor" /></svg>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* ---- Objects tab ---- */}
       {tab === 'objects' && (
-        <div className="admin__objects">
-          <div className="admin__object-cards">
+        <div className="obj">
+          <nav className="obj__nav" aria-label="Objects">
+            <p className="obj__nav-title">Objects</p>
             {OBJECT_TYPES.map((type) => (
               <button
                 key={type}
-                className={`admin__object-card ${objectType === type ? 'admin__object-card--active' : ''}`}
+                type="button"
+                className={`obj__nav-item ${objectType === type ? 'obj__nav-item--active' : ''}`}
                 onClick={() => setObjectType(type)}
               >
-                <span className="admin__object-card-icon">{OBJECT_ICONS[type]}</span>
-                <span className="admin__object-card-label">{OBJECT_LABELS[type]}</span>
+                <span className="obj__nav-icon">{OBJECT_ICONS[type]}</span>
+                <span className="obj__nav-text">
+                  <span className="obj__nav-label">{OBJECT_LABELS[type]}</span>
+                  <span className="obj__nav-desc">{OBJECT_DESCRIPTIONS[type]}</span>
+                </span>
               </button>
             ))}
-          </div>
+          </nav>
 
-          <div className="admin__panel admin__panel--objects">
-            <div className="admin__fields-section">
-              <h3 className="admin__fields-subtitle">Built-in fields</h3>
-              <ul className="admin__fields-list admin__fields-list--builtin">
-                {BUILT_IN_FIELDS[objectType].map((f) => (
-                  <li key={f.label} className="admin__field-row">
-                    <span className="admin__field-label">{f.label}</span>
-                    <span className="admin__field-type admin__field-type--builtin">{getBuiltInTypeLabel(f)}</span>
-                    {f.configurable && (
-                      <button className="admin__field-edit" onClick={() => handleOpenBuiltInEdit(f)}>
-                        {f.isMap ? 'Configure' : 'Edit options'}
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="admin__fields-section">
-              <div className="admin__fields-header">
-                <h3 className="admin__fields-subtitle">Custom fields</h3>
-                <button className="admin__add-btn admin__add-btn--small" onClick={handleOpenFieldForm}>+ Add field</button>
+          <div className="obj__main">
+            <header className="obj__header">
+              <span className="obj__header-icon">{OBJECT_ICONS[objectType]}</span>
+              <div className="obj__header-text">
+                <h2 className="obj__title">{OBJECT_LABELS[objectType]}</h2>
+                <p className="obj__subtitle">
+                  {BUILT_IN_FIELDS[objectType].length} built-in field{BUILT_IN_FIELDS[objectType].length === 1 ? '' : 's'}
+                  {' · '}
+                  {loadingFields ? '…' : `${customFields.length} custom field${customFields.length === 1 ? '' : 's'}`}
+                </p>
               </div>
+              <button type="button" className="obj__btn" onClick={handleOpenFieldForm}>
+                <span aria-hidden="true">+</span> Add field
+              </button>
+            </header>
 
+            <section className="obj__section">
+              <div className="obj__section-head">
+                <h3 className="obj__section-title">Custom fields</h3>
+                <p className="obj__section-hint">Fields your organization added. They show on every {OBJECT_LABELS[objectType].toLowerCase()} form.</p>
+              </div>
               {loadingFields ? (
-                <p className="admin__empty">Loading…</p>
+                <p className="obj__empty-text">Loading…</p>
               ) : customFields.length === 0 ? (
-                <p className="admin__empty">No custom fields yet for {OBJECT_LABELS[objectType]}.</p>
+                <button type="button" className="obj__empty" onClick={handleOpenFieldForm}>
+                  <span className="obj__empty-plus" aria-hidden="true">+</span>
+                  <span className="obj__empty-title">No custom fields yet</span>
+                  <span className="obj__empty-text">Add the information you track on every {OBJECT_LABELS[objectType].toLowerCase()}, like a contract value or a cost center.</span>
+                </button>
               ) : (
-                <ul className="admin__fields-list">
+                <ul className="obj__list">
                   {customFields.map((f) => (
-                    <li key={f.id} className="admin__field-row">
-                      <span className="admin__field-label">{f.label}</span>
-                      <span className="admin__field-type">{fieldTypeDisplay(f)}</span>
-                      <button className="admin__field-remove" onClick={() => handleRemoveField(f)} aria-label="Remove field">✕</button>
+                    <li key={f.id} className="obj__row">
+                      <span className={`obj__type-icon obj__type-icon--${f.type}`}>{FIELD_TYPE_ICONS[f.type] || FIELD_TYPE_ICONS.text}</span>
+                      <div className="obj__row-main">
+                        <span className="obj__row-label">{f.label}</span>
+                        {f.type === 'dropdown' && (f.options || []).length > 0 ? (
+                          <span className="obj__chips">
+                            {(f.options || []).slice(0, 6).map((o) => <span key={o} className="obj__chip">{o}</span>)}
+                            {(f.options || []).length > 6 && <span className="obj__chip obj__chip--more">+{f.options.length - 6}</span>}
+                          </span>
+                        ) : f.type === 'lookup' ? (
+                          <span className="obj__row-sub">Links to {OBJECT_LABELS[f.lookupTarget] || '-'}</span>
+                        ) : null}
+                      </div>
+                      <span className="obj__badge">{FIELD_TYPES.find((t) => t.value === f.type)?.label || f.type}</span>
+                      <button type="button" className="obj__icon-btn obj__icon-btn--danger" onClick={() => handleRemoveField(f)} aria-label={`Remove ${f.label}`} title="Remove field">
+                        <svg viewBox="0 0 24 24" fill="none"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      </button>
                     </li>
                   ))}
                 </ul>
               )}
-            </div>
+            </section>
+
+            <section className="obj__section">
+              <div className="obj__section-head">
+                <h3 className="obj__section-title">Built-in fields</h3>
+                <p className="obj__section-hint">Part of EsoVia. They can't be removed; some have options you can change.</p>
+              </div>
+              <ul className="obj__list">
+                {BUILT_IN_FIELDS[objectType].map((f) => {
+                  const kind = builtInKind(f);
+                  const opts = f.configurable && !f.isMap ? builtInConfigs[f.key] ?? f.defaultOptions ?? [] : [];
+                  return (
+                    <li key={f.label} className="obj__row obj__row--builtin">
+                      <span className={`obj__type-icon obj__type-icon--${kind}`}>{FIELD_TYPE_ICONS[kind]}</span>
+                      <div className="obj__row-main">
+                        <span className="obj__row-label">
+                          {f.label}
+                          <svg className="obj__lock" viewBox="0 0 24 24" fill="none" aria-label="Built-in"><rect x="5.5" y="10.5" width="13" height="9" rx="2" stroke="currentColor" strokeWidth="1.7" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" stroke="currentColor" strokeWidth="1.7" /></svg>
+                        </span>
+                        {f.configurable && !f.isMap ? (
+                          opts.length > 0 ? (
+                            <span className="obj__chips">
+                              {opts.slice(0, 6).map((o) => <span key={o} className="obj__chip">{o}</span>)}
+                              {opts.length > 6 && <span className="obj__chip obj__chip--more">+{opts.length - 6}</span>}
+                            </span>
+                          ) : (
+                            <span className="obj__row-sub obj__row-sub--warn">No options yet</span>
+                          )
+                        ) : f.configurable && f.isMap ? (
+                          <span className="obj__row-sub">{getBuiltInTypeLabel(f)}</span>
+                        ) : kind === 'dropdown' || kind === 'lookup' || f.type.includes('(') ? (
+                          <span className="obj__row-sub">{f.type}</span>
+                        ) : null}
+                      </div>
+                      <span className="obj__badge obj__badge--muted">{f.isMap ? 'Mapping' : String(f.type).split(' (')[0]}</span>
+                      {f.configurable ? (
+                        <button type="button" className="obj__btn-ghost" onClick={() => handleOpenBuiltInEdit(f)}>
+                          {f.isMap ? 'Configure' : 'Edit options'}
+                        </button>
+                      ) : (
+                        <span className="obj__btn-spacer" />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           </div>
         </div>
       )}
@@ -602,7 +762,7 @@ function AdminScreen() {
       {/* Add/Edit user modal */}
       {showForm && (
         <div className="admin__modal-backdrop" onClick={handleCloseForm}>
-          <form className="admin__modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
+          <form className="admin__modal usr__modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
             <div className="admin__modal-scroll">
               <h3 className="admin__modal-title">{isEditMode ? 'Edit user' : 'Add user'}</h3>
               {error && <p className="admin__error">{error}</p>}
@@ -620,26 +780,35 @@ function AdminScreen() {
               <label className="admin__label" htmlFor="role">Role</label>
               <input id="role" name="role" className="admin__input" placeholder="e.g. Legal Counsel, Sales Rep" value={form.role} onChange={handleChange} required />
 
-              <label className="admin__label" htmlFor="profile">Profile</label>
-              <select
-                id="profile"
-                name="profile"
-                className="admin__input"
-                value={form.profile}
-                onChange={handleChange}
-                disabled={isEditMode && editingUser?.id === selfId}
-              >
-                {PROFILES.map((p) => <option key={p} value={p}>{PROFILE_LABELS[p]}</option>)}
-              </select>
-              <p className="admin__hint admin__hint--top">
-                {isEditMode && editingUser?.id === selfId
-                  ? "You can't change your own profile."
-                  : form.profile === 'admin'
-                    ? 'Admin: everything a Writer can do, plus users, settings, integrations and the audit log.'
-                    : form.profile === 'writer'
-                      ? 'Writer: creates, edits, activates and sends agreements for signature. No access to administration.'
-                      : 'Reader: read-only access to agreements, accounts and dashboards. Can use Ask E.'}
-              </p>
+              <span className="admin__label">Profile</span>
+              <div className="usr__profiles" role="radiogroup" aria-label="Profile">
+                {PROFILES.map((p) => {
+                  const locked = isEditMode && editingUser?.id === selfId;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.profile === p}
+                      disabled={locked}
+                      className={`usr__profile-card ${form.profile === p ? 'usr__profile-card--active' : ''}`}
+                      onClick={() => setForm((prev) => ({ ...prev, profile: p }))}
+                    >
+                      <span className="usr__profile-name">{PROFILE_LABELS[p]}</span>
+                      <span className="usr__profile-desc">
+                        {p === 'admin'
+                          ? 'Everything, plus users, settings and integrations.'
+                          : p === 'writer'
+                            ? 'Creates, edits, approves and sends agreements.'
+                            : 'Read-only: agreements, accounts, dashboards.'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {isEditMode && editingUser?.id === selfId && (
+                <p className="admin__hint admin__hint--top">You can't change your own profile.</p>
+              )}
 
               <label className="admin__label" htmlFor="department">Department</label>
               <input id="department" name="department" className="admin__input" value={form.department} onChange={handleChange} />
@@ -670,42 +839,116 @@ function AdminScreen() {
       {/* Add custom field modal */}
       {showFieldForm && (
         <div className="admin__modal-backdrop" onClick={() => setShowFieldForm(false)}>
-          <form className="admin__modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSaveField}>
+          <form className="admin__modal obj__modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSaveField}>
             <div className="admin__modal-scroll">
-              <h3 className="admin__modal-title">Add field to {OBJECT_LABELS[objectType]}</h3>
+              <div className="obj__modal-head">
+                <span className="obj__header-icon obj__header-icon--small">{OBJECT_ICONS[objectType]}</span>
+                <div>
+                  <h3 className="obj__modal-title">New field</h3>
+                  <p className="obj__modal-sub">on {OBJECT_LABELS[objectType]}</p>
+                </div>
+              </div>
               {fieldError && <p className="admin__error">{fieldError}</p>}
 
-              <label className="admin__label" htmlFor="fieldLabel">Field name</label>
-              <input id="fieldLabel" name="label" className="admin__input" placeholder="e.g. Contract Value" value={fieldForm.label} onChange={handleFieldFormChange} required />
+              <div className="obj__step">
+                <label className="obj__step-label" htmlFor="fieldLabel">Name</label>
+                <input
+                  id="fieldLabel"
+                  name="label"
+                  className="obj__input"
+                  placeholder="e.g. Contract value"
+                  value={fieldForm.label}
+                  onChange={handleFieldFormChange}
+                  autoFocus
+                  required
+                />
+              </div>
 
-              <label className="admin__label" htmlFor="fieldType">Field type</label>
-              <select id="fieldType" name="type" className="admin__input" value={fieldForm.type} onChange={handleFieldFormChange}>
-                {FIELD_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </select>
+              <div className="obj__step">
+                <span className="obj__step-label">Type</span>
+                <div className="obj__types" role="radiogroup" aria-label="Field type">
+                  {FIELD_TYPES.map((t) => (
+                    <button
+                      key={t.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={fieldForm.type === t.value}
+                      className={`obj__type ${fieldForm.type === t.value ? 'obj__type--active' : ''}`}
+                      onClick={() => setFieldForm((prev) => ({ ...prev, type: t.value }))}
+                    >
+                      <span className={`obj__type-icon obj__type-icon--${t.value}`}>{FIELD_TYPE_ICONS[t.value]}</span>
+                      <span className="obj__type-label">{t.label}</span>
+                      <span className="obj__type-desc">{t.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {fieldForm.type === 'dropdown' && (
-                <div className="admin__options-builder">
-                  <label className="admin__label">Options</label>
-                  {dropdownOptions.map((opt, index) => (
-                    <div className="admin__option-row" key={index}>
-                      <input className="admin__input admin__input--option" placeholder={`Option ${index + 1}`} value={opt} onChange={(e) => handleOptionChange(index, e.target.value)} />
-                      {dropdownOptions.length > 1 && (
-                        <button type="button" className="admin__option-remove" onClick={() => handleRemoveOption(index)}>✕</button>
-                      )}
-                    </div>
-                  ))}
-                  <button type="button" className="admin__add-option-btn" onClick={handleAddOption}>+ Add option</button>
+                <div className="obj__step">
+                  <span className="obj__step-label">Options <span className="obj__step-hint">at least 2; press Enter for the next one</span></span>
+                  <div className="obj__options">
+                    {dropdownOptions.map((opt, index) => (
+                      <div className="obj__option" key={index}>
+                        <span className="obj__option-num">{index + 1}</span>
+                        <input
+                          className="obj__input obj__input--option"
+                          placeholder={`Option ${index + 1}`}
+                          value={opt}
+                          autoFocus={index > 0 && index === dropdownOptions.length - 1 && !opt}
+                          onChange={(e) => handleOptionChange(index, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              if (opt.trim() && index === dropdownOptions.length - 1) handleAddOption();
+                            }
+                          }}
+                        />
+                        {dropdownOptions.length > 1 && (
+                          <button type="button" className="obj__icon-btn" onClick={() => handleRemoveOption(index)} aria-label={`Remove option ${index + 1}`}>
+                            <svg viewBox="0 0 24 24" fill="none"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    <button type="button" className="obj__add-option" onClick={handleAddOption}>+ Add option</button>
+                  </div>
                 </div>
               )}
 
               {fieldForm.type === 'lookup' && (
-                <>
-                  <label className="admin__label" htmlFor="lookupTarget">Lookup to</label>
-                  <select id="lookupTarget" name="lookupTarget" className="admin__input" value={fieldForm.lookupTarget} onChange={handleFieldFormChange}>
-                    {OBJECT_TYPES.map((t) => <option key={t} value={t}>{OBJECT_LABELS[t]}</option>)}
-                  </select>
-                </>
+                <div className="obj__step">
+                  <span className="obj__step-label">Links to</span>
+                  <div className="obj__targets">
+                    {OBJECT_TYPES.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className={`obj__target ${fieldForm.lookupTarget === t ? 'obj__target--active' : ''}`}
+                        onClick={() => setFieldForm((prev) => ({ ...prev, lookupTarget: t }))}
+                      >
+                        <span className="obj__nav-icon">{OBJECT_ICONS[t]}</span>
+                        {OBJECT_LABELS[t]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
+
+              <div className="obj__preview">
+                <span className="obj__preview-tag">Preview</span>
+                <span className="obj__preview-label">{fieldForm.label.trim() || 'Field name'}</span>
+                <div className="obj__preview-input">
+                  {fieldForm.type === 'dropdown'
+                    ? dropdownOptions.map((o) => o.trim()).filter(Boolean)[0] || 'Choose…'
+                    : fieldForm.type === 'lookup'
+                      ? `Search ${(OBJECT_LABELS[fieldForm.lookupTarget] || '').toLowerCase()}s…`
+                      : FIELD_TYPES.find((t) => t.value === fieldForm.type)?.example}
+                  {(fieldForm.type === 'dropdown' || fieldForm.type === 'date' || fieldForm.type === 'lookup') && (
+                    <span className="obj__preview-icon">{FIELD_TYPE_ICONS[fieldForm.type]}</span>
+                  )}
+                </div>
+              </div>
             </div>
             <div className="admin__modal-actions">
               <button type="button" className="admin__btn-secondary" onClick={() => setShowFieldForm(false)}>Cancel</button>

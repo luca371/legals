@@ -169,3 +169,50 @@
     justify-content: center;
   }
 }
+
+/* Tasks due today or overdue */
+.sidebar__count {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-surface);
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.sidebar__count--overdue {
+  background: var(--color-danger);
+}
+
+.sidebar__item {
+  position: relative;
+}
+
+.sidebar--collapsed .sidebar__count {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 0.62rem;
+}
+
+@media (max-width: 900px) {
+  .sidebar__count {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 0.62rem;
+  }
+}

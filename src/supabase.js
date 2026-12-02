@@ -1040,6 +1040,16 @@ export const listObligations = async (agreementId) => {
   return data.map(mapObligation);
 };
 
+// Obligations across every agreement (Ask E), with the agreement's title.
+export const listAllObligations = async ({ status = 'open', agreementId } = {}) => {
+  let query = supabase.from('obligations').select('*, agreements(title, account_name)');
+  if (status !== 'all') query = query.eq('status', status);
+  if (agreementId) query = query.eq('agreement_id', agreementId);
+  const { data, error } = await query.order('due_date', { ascending: true, nullsFirst: false }).limit(500);
+  if (error) throw error;
+  return data.map((o) => ({ ...mapObligation(o), agreementTitle: o.agreements?.title || '', accountName: o.agreements?.account_name || '' }));
+};
+
 // items: [{ description, responsibleParty, dueDate, recurrence, trigger, clause, sourceQuote }]
 export const createObligations = async (agreementId, items, source = 'ai') => {
   const tenantId = await getCurrentTenantId();
@@ -1418,10 +1428,27 @@ const mapTask = (t) => ({
   createdBy: t.created_by,
   createdAt: t.created_at,
   completedAt: t.completed_at,
+  priority: t.priority || 'normal',
+  startedAt: t.started_at || null,
+  checklist: Array.isArray(t.checklist) ? t.checklist : [],
+  recurrence: t.recurrence || '',
+  autoKind: t.auto_kind || null,
+  commentCount: t.task_comments?.[0]?.count ?? 0,
+  agreement: t.agreements
+    ? {
+        status: t.agreements.status,
+        endDate: t.agreements.end_date,
+        noticeDeadline: t.agreements.notice_deadline,
+        autoRenewal: !!t.agreements.auto_renewal,
+        accountName: t.agreements.account_name || '',
+      }
+    : null,
 });
 
+const TASK_SELECT = '*, agreements(title, status, end_date, notice_deadline, auto_renewal, account_name), task_comments(count)';
+
 export const listTasks = async ({ status = 'open', agreementId } = {}) => {
-  let query = supabase.from('tasks').select('*, agreements(title)');
+  let query = supabase.from('tasks').select(TASK_SELECT);
   if (status !== 'all') query = query.eq('status', status);
   if (agreementId) query = query.eq('agreement_id', agreementId);
   const { data, error } = await query
@@ -1452,9 +1479,12 @@ export const createTasks = async (items, source = 'manual') => {
         obligation_id: t.obligationId || null,
         source,
         created_by: user?.email || '',
+        priority: t.priority || 'normal',
+        checklist: Array.isArray(t.checklist) ? t.checklist : [],
+        recurrence: t.recurrence || '',
       }))
     )
-    .select('*, agreements(title)');
+    .select(TASK_SELECT);
   if (error) throw error;
   data.forEach((t) => logAuditEvent('created', 'task', t.id, t.title, { source }));
   return data.map(mapTask);
@@ -1476,7 +1506,66 @@ export const updateTask = async (id, updates) => {
     payload.status = updates.status;
     payload.completed_at = updates.status === 'done' ? new Date().toISOString() : null;
   }
+  if (updates.priority !== undefined) payload.priority = updates.priority || 'normal';
+  if (updates.checklist !== undefined) payload.checklist = updates.checklist || [];
+  if (updates.recurrence !== undefined) payload.recurrence = updates.recurrence || '';
+  if (updates.startedAt !== undefined) payload.started_at = updates.startedAt || null;
   const { error } = await supabase.from('tasks').update(payload).eq('id', id);
+  if (error) throw error;
+};
+
+// Same change on several tasks at once (bulk actions).
+export const updateTasks = async (ids, updates) => {
+  await Promise.all(ids.map((id) => updateTask(id, updates)));
+};
+
+// Open tasks of the signed-in user: what is due today and what is overdue
+// (the counter next to Tasks in the menu).
+export const countMyDueTasks = async () => {
+  const user = await getCurrentUser();
+  const me = (user?.email || '').toLowerCase();
+  if (!me) return { today: 0, overdue: 0 };
+  const today = new Date().toISOString().slice(0, 10);
+  const { data, error } = await supabase
+    .from('tasks')
+    .select('due_date, assignee_email, created_by')
+    .eq('status', 'open')
+    .lte('due_date', today)
+    .limit(500);
+  if (error) throw error;
+  const mine = (data || []).filter(
+    (t) => (t.assignee_email || '').toLowerCase() === me || (!t.assignee_email && (t.created_by || '').toLowerCase() === me)
+  );
+  return {
+    today: mine.filter((t) => t.due_date === today).length,
+    overdue: mine.filter((t) => t.due_date < today).length,
+  };
+};
+
+export const listTaskComments = async (taskId) => {
+  const { data, error } = await supabase
+    .from('task_comments')
+    .select('id, author_email, body, created_at')
+    .eq('task_id', taskId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return data.map((c) => ({ id: c.id, authorEmail: c.author_email, body: c.body, createdAt: c.created_at }));
+};
+
+export const addTaskComment = async (taskId, body) => {
+  const tenantId = await getCurrentTenantId();
+  const user = await getCurrentUser();
+  const { data, error } = await supabase
+    .from('task_comments')
+    .insert({ tenant_id: tenantId, task_id: taskId, author_email: (user?.email || '').toLowerCase(), body: body.trim() })
+    .select('id, author_email, body, created_at')
+    .single();
+  if (error) throw error;
+  return { id: data.id, authorEmail: data.author_email, body: data.body, createdAt: data.created_at };
+};
+
+export const deleteTaskComment = async (id) => {
+  const { error } = await supabase.from('task_comments').delete().eq('id', id);
   if (error) throw error;
 };
 
@@ -1606,6 +1695,31 @@ export const getCalendarFeedUrl = async (regenerate = false) => {
 // ---- Agent activity ------------------------------------------------------------------
 
 // Admins see the whole organization's runs; others their own (RLS).
+// The AI audit trail: questions, answers and tool steps, newest first.
+export const listAiInteractions = async ({ sinceDays = 30, limit = 3000 } = {}) => {
+  const since = new Date(Date.now() - sinceDays * 86400000).toISOString();
+  const { data, error } = await supabase
+    .from('ai_interactions')
+    .select('id, actor_email, fn, session_id, role, content, subject_type, subject_id, input_tokens, output_tokens, created_at')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data.map((r) => ({
+    id: r.id,
+    actorEmail: r.actor_email,
+    fn: r.fn,
+    sessionId: r.session_id,
+    role: r.role,
+    content: r.content,
+    subjectType: r.subject_type,
+    subjectId: r.subject_id,
+    inputTokens: r.input_tokens || 0,
+    outputTokens: r.output_tokens || 0,
+    createdAt: r.created_at,
+  }));
+};
+
 export const listAgentRuns = async (limit = 200) => {
   const { data, error } = await supabase
     .from('agent_runs')

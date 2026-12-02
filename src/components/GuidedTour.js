@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
+import { featureOn } from '../aiFeatures';
 import './GuidedTour.css';
 
 const TOUR_SEEN_KEY = 'esovia_tour_seen';
@@ -27,88 +28,159 @@ function markTourSeen() {
 
 /* ----------------------------- steps ----------------------------- */
 
-function buildSteps({ canWrite }) {
-  const steps = [
-    {
-      id: 'welcome',
-      title: 'Welcome to EsoVia',
-      body: 'A short walkthrough of the main areas of the platform. You can run it again at any time from the top bar.',
-    },
-    {
-      id: 'agreements',
-      route: '/dashboard/agreements',
-      target: 'nav-agreements',
-      placement: 'right',
-      title: 'Agreements',
-      body: 'All your contracts in one place, from draft to activation. Open an agreement to review it, send it for approval or signature, and activate it.',
-    },
-  ];
-
-  if (canWrite) {
-    steps.push({
-      id: 'create-agreement',
-      route: '/dashboard/agreements',
-      target: 'create-agreement',
-      placement: 'bottom',
-      title: 'Create an agreement',
-      body: 'Start a new agreement from a template, by uploading a draft you negotiated offline, or by importing one that is already signed.',
-    });
-  }
+// One tour per profile: readers see what they can open, writers also what
+// they can create and the AI tools that are switched on, admins also Settings
+// and Admin.
+function buildSteps({ canWrite, isAdmin, aiFeatures }) {
+  const on = (key) => featureOn(aiFeatures, key);
+  const steps = [];
+  const add = (cond, step) => { if (cond) steps.push(step); };
 
   steps.push({
+    id: 'welcome',
+    title: 'Welcome to EsoVia',
+    body: isAdmin
+      ? 'A short walkthrough for admins: your contracts, tasks and AI tools, then Settings and Admin, where you manage users, integrations, automation and the AI.'
+      : canWrite
+        ? 'A short walkthrough of what you can do: create and manage agreements, keep track of tasks, build templates and use the AI tools.'
+        : 'A short walkthrough. Your profile is read-only: you can look at agreements, accounts and dashboards, but not change them.',
+  });
+
+  add(true, {
+    id: 'agreements',
+    route: '/dashboard/agreements',
+    target: 'nav-agreements',
+    placement: 'right',
+    title: 'Agreements',
+    body: canWrite
+      ? 'Every contract, from draft to activation. Open one to see its details, files, obligations, tasks and renewal, and to send it for review, approval (the AI can propose the approvers) or signature with DocuSign or Adobe Acrobat Sign.'
+      : 'Every contract in your organization. Open one to read its details, files and history.',
+  });
+
+  add(canWrite, {
+    id: 'create-agreement',
+    route: '/dashboard/agreements',
+    target: 'create-agreement',
+    placement: 'bottom',
+    title: 'Create an agreement',
+    body: 'From a template, from a draft negotiated offline, or by importing one that is already signed. Missing the company? Create it right from the form.',
+  });
+
+  add(true, {
     id: 'accounts',
     route: '/dashboard/accounts',
     target: 'nav-accounts',
     placement: 'right',
     title: 'Accounts',
-    body: 'The companies you work with. Open an account to see all of its agreements.',
+    body: canWrite
+      ? 'The companies you work with. Open one for its agreements, playbooks and, when switched on, an AI brief and screening.'
+      : 'The companies you work with. Open one to see all of its agreements.',
   });
 
-  if (canWrite) {
-    steps.push({
-      id: 'create-account',
-      route: '/dashboard/accounts',
-      target: 'create-account',
-      placement: 'bottom',
-      title: 'Add an account',
-      body: 'Add an account before drafting its first agreement. If Salesforce is connected, accounts are synced in automatically.',
-    });
-  }
+  add(canWrite, {
+    id: 'create-account',
+    route: '/dashboard/accounts',
+    target: 'create-account',
+    placement: 'bottom',
+    title: 'Add an account',
+    body: 'Add an account before its first agreement. If Salesforce is connected, accounts come in automatically.',
+  });
 
-  steps.push(
-    {
-      id: 'dashboards',
-      route: '/dashboard/dashboards',
-      target: 'nav-dashboards',
-      placement: 'right',
-      title: 'Dashboards',
-      body: 'An overview of your agreements by status, type and expiry date.',
-    },
-    {
-      id: 'ask-ai',
-      route: '/dashboard/ask-ai',
-      target: 'nav-ask-ai',
-      placement: 'right',
-      title: 'Ask E',
-      body: 'Ask questions about your contracts in plain language and get answers, summaries and charts. For example: which NDAs expire this quarter?',
-    },
-  );
+  add(true, {
+    id: 'dashboards',
+    route: '/dashboard/dashboards',
+    target: 'nav-dashboards',
+    placement: 'right',
+    title: 'Dashboards',
+    body: 'An overview of your agreements by status, type and expiry date.',
+  });
 
-  if (canWrite) {
-    steps.push({
-      id: 'templates',
-      route: '/dashboard/templates',
-      target: 'nav-templates',
-      placement: 'right',
-      title: 'Template build',
-      body: 'Turn a Word document into a reusable template, with the fields and clauses that are filled in when an agreement is generated.',
-    });
-  }
+  add(canWrite, {
+    id: 'tasks',
+    route: '/dashboard/tasks',
+    target: 'nav-tasks',
+    placement: 'right',
+    title: 'Tasks',
+    body: 'Follow-ups for reviews, approvals, signatures, renewals and obligations, many created automatically. The number next to Tasks is what is due today or overdue.',
+  });
+
+  add(canWrite, {
+    id: 'tasks-quick-add',
+    route: '/dashboard/tasks',
+    target: 'tasks-quick-add',
+    placement: 'bottom',
+    title: 'Add a task in plain words',
+    body: 'Write it as you would say it, e.g. "Ana to send the insurance certificate for Thames by Friday, urgent". The AI fills in the person, agreement, date and priority for you to check.',
+  });
+
+  add(canWrite, {
+    id: 'tasks-views',
+    route: '/dashboard/tasks',
+    target: 'tasks-views',
+    placement: 'bottom',
+    title: isAdmin ? 'List, board and team' : 'List and board',
+    body: `Focus today shows what matters most. Snooze, prioritize, add checklists and comments, or drag tasks across the board.${isAdmin ? ' Team shows the workload of each person.' : ''}`,
+  });
+
+  add(canWrite, {
+    id: 'notifications',
+    target: 'notifications',
+    placement: 'bottom',
+    title: 'Notifications',
+    body: 'Answers to your approvals and reviews, signed agreements, new tasks and comments land here.',
+  });
+
+  add(canWrite, {
+    id: 'templates',
+    route: '/dashboard/templates',
+    target: 'nav-templates',
+    placement: 'right',
+    title: 'Template build',
+    body: 'Turn a Word document into a reusable template with fields that fill in when an agreement is generated. Open a template to edit its details first, then the document.',
+  });
+
+  add(canWrite && on('drafting'), {
+    id: 'draft',
+    route: '/dashboard/draft',
+    target: 'nav-draft',
+    placement: 'right',
+    title: 'Draft with AI',
+    body: 'Describe the agreement you need and the AI writes it, using your templates, playbooks and past agreements. Ask for changes in the chat.',
+  });
+
+  add(canWrite && on('ask_ai'), {
+    id: 'ask-ai',
+    route: '/dashboard/ask-ai',
+    target: 'nav-ask-ai',
+    placement: 'right',
+    title: 'Ask E',
+    body: 'Ask about your contracts, tasks and obligations. Ask E also writes documents in Word or PDF, exports tables to Excel, creates templates, and prepares tasks or changes that you confirm with one click.',
+  });
+
+  add(isAdmin, {
+    id: 'settings',
+    route: '/dashboard/settings',
+    target: 'nav-settings',
+    placement: 'right',
+    title: 'Settings',
+    body: 'Signature usage, expiry reminders, playbooks (your rules for drafting, review, screening and who approves what), the search index and the audit log.',
+  });
+
+  add(isAdmin, {
+    id: 'admin',
+    route: '/dashboard/admin',
+    target: 'nav-admin',
+    placement: 'right',
+    title: 'Admin',
+    body: 'Users and their profiles, object fields, integrations (add providers like Adobe Acrobat Sign), AI features on or off, automation rules, and AI activity: what everyone asked the AI and what it answered.',
+  });
 
   steps.push({
     id: 'done',
     title: 'That is all',
-    body: 'You can run this tour again from the top bar whenever you need it.',
+    target: 'tour-button',
+    placement: 'bottom',
+    body: 'Run this tour again from here whenever you need it.',
   });
 
   return steps;
@@ -160,10 +232,10 @@ function placeCard(spot, preferred, size, viewport) {
 /* ----------------------------- component ----------------------------- */
 
 function GuidedTour({ open, onClose }) {
-  const { canWrite } = useAuth();
+  const { canWrite, isAdmin, aiFeatures } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const steps = useMemo(() => buildSteps({ canWrite }), [canWrite]);
+  const steps = useMemo(() => buildSteps({ canWrite, isAdmin, aiFeatures }), [canWrite, isAdmin, aiFeatures]);
 
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState(null);

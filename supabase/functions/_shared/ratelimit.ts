@@ -27,6 +27,7 @@ export const AI_FUNCTIONS: Record<string, { feature: string; cost: number }> = {
   'ask-ai': { feature: 'ask_ai', cost: 1 },
   'extract-agreement-fields': { feature: 'core', cost: 1 },
   'semantic-search': { feature: 'core', cost: 0 },
+  'parse-task': { feature: 'core', cost: 1 },
 };
 
 type Auth = { admin: any; user: { id: string }; tenantId: string };

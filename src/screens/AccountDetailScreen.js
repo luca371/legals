@@ -38,7 +38,7 @@ function ChevronIcon() {
 
 function AccountDetailScreen() {
   const confirm = useConfirm();
-  const { canWrite, aiFeatures } = useAuth();
+  const { canWrite, isAdmin, aiFeatures } = useAuth();
   const { accountId } = useParams();
   const navigate = useNavigate();
 
@@ -513,9 +513,11 @@ function AccountDetailScreen() {
                   client. When reviewing one of its agreements with AI, the reviewer can narrow it down further to
                   just the playbooks relevant for that specific contract.
                 </p>
-                <button type="button" className="accd__btn-secondary" onClick={() => navigate('/dashboard/settings')}>
-                  Manage playbooks
-                </button>
+                {isAdmin && (
+                  <button type="button" className="accd__btn-secondary" onClick={() => navigate('/dashboard/settings')}>
+                    Manage playbooks
+                  </button>
+                )}
               </div>
 
               {playbookError && <p className="accd__error">{playbookError}</p>}
@@ -559,7 +561,7 @@ function AccountDetailScreen() {
             </div>
           )}
 
-          {activeTab === 'screening' && canWrite && (
+          {activeTab === 'screening' && canWrite && featureOn(aiFeatures, 'screening') && (
             <div className="accd__brief">
               <div className="accd__brief-header">
                 <p className="accd__brief-hint">
@@ -627,7 +629,7 @@ function AccountDetailScreen() {
             </div>
           )}
 
-          {activeTab === 'brief' && canWrite && (
+          {activeTab === 'brief' && canWrite && featureOn(aiFeatures, 'portfolio') && (
             <div className="accd__brief">
               <div className="accd__brief-header">
                 <p className="accd__brief-hint">

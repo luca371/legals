@@ -29,7 +29,18 @@ import {
   deleteAskAiConversation,
   linkAskAiConversations,
   unlinkAskAiConversations,
+  listTasks,
+  listAllObligations,
+  createTasks,
+  updateAgreement,
+  getCurrentUser,
+  saveTemplate,
+  getBuiltInFieldConfigs,
+  updateBuiltInFieldConfig,
 } from '../supabase';
+import { buildFieldGroups } from './TemplateBuildScreen';
+import { markdownToHtml } from '../exportUtils';
+import { downloadWord, downloadPdf, downloadCsv } from '../exportUtils';
 import { sendToClaudeWithTools } from '../askAiApi';
 import { semanticSearch } from '../embeddingsApi';
 import './AskAIScreen.css';
@@ -37,19 +48,55 @@ import { sanitizeDocumentHtml } from '../sanitizeHtml';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const MAX_DOC_CHARS = 15000; 
-const MAX_TOOL_ROUNDS = 6; 
+const MAX_TOOL_ROUNDS = 8;
 
-const STARTER_PROMPTS = [
-  'How many agreements do we have in total?',
-  'Which agreements are expiring in the next 90 days?',
-  'List all NDAs that are still in Draft status.',
+// The empty screen: what Ask E can do, with an example of each.
+const CAPABILITIES = [
+  {
+    key: 'ask',
+    title: 'Ask anything',
+    text: 'Accounts, agreements, clauses, tasks and obligations.',
+    prompts: ['Which agreements expire in the next 90 days?', 'What does our NDA with Thames say about confidentiality?'],
+  },
+  {
+    key: 'docs',
+    title: 'Create documents',
+    text: 'Letters, notices, reports and summaries in Word or PDF.',
+    prompts: ['Write a non-renewal notice for our latest agreement, in Word.', 'Make a PDF report of all active agreements by account.'],
+  },
+  {
+    key: 'actions',
+    title: 'Take actions',
+    text: 'Create tasks and update agreements. You confirm each one.',
+    prompts: ['Create a task for me to review every agreement ending this quarter.', 'What do I have to do this week?'],
+  },
+  {
+    key: 'charts',
+    title: 'Charts and exports',
+    text: 'Dashboards in the chat, tables you can open in Excel.',
+    prompts: ['Chart our agreements by status.', 'Export all agreements with their end dates to Excel.'],
+  },
 ];
 
 const QUICK_PROMPTS = [
-  { label: 'Summarize', prompt: 'Give me a summary of all our active agreements and their current statuses.' },
-  { label: 'Find risks', prompt: 'Are there any agreements with unusual or risky terms I should be aware of?' },
-  { label: 'Draft clause', prompt: 'Help me draft a standard confidentiality clause I could add to a contract.' },
+  { label: 'My week', prompt: 'What do I have to do this week? Include my open tasks and any obligations or notice deadlines coming up.' },
+  { label: 'Expiring soon', prompt: 'Which agreements end or reach their notice deadline in the next 60 days?' },
+  { label: 'Portfolio report (PDF)', prompt: 'Make a PDF report of our agreement portfolio: totals by status and type, what expires in the next 90 days, and overdue obligations.' },
+  { label: 'Export to Excel', prompt: 'Export all agreements with account, type, status, start and end date to Excel.' },
 ];
+
+const CAPABILITY_ICONS = {
+  ask: <path d="M4.5 5.5h15v10h-8l-4 3.5v-3.5h-3z" />,
+  docs: <><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4M9 12h6M9 15.5h6" /></>,
+  actions: <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 12.2l2.4 2.4 4.6-4.8" /></>,
+  charts: <><path d="M4 20V10M10 20V4M16 20v-7M21 20H3" /></>,
+};
+
+const Icon = ({ children }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {children}
+  </svg>
+);
 
 const MARKDOWN_COMPONENTS = {
   table: ({ children }) => (
@@ -145,6 +192,222 @@ function ChartBubble({ chart }) {
   );
 }
 
+
+// A Word or PDF document Ask E wrote, with its download buttons.
+function DocumentCard({ doc }) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+  const run = async (kind) => {
+    setBusy(kind);
+    setError('');
+    try {
+      if (kind === 'pdf') await downloadPdf(doc.title, doc.content);
+      else await downloadWord(doc.title, doc.content);
+    } catch (err) {
+      console.error('Download failed:', err);
+      setError('Could not create the file. Try again.');
+    } finally {
+      setBusy('');
+    }
+  };
+  const primary = doc.format === 'pdf' ? 'pdf' : 'docx';
+  return (
+    <div className="ask__artifact">
+      <div className="ask__artifact-head">
+        <span className={`ask__file-icon ask__file-icon--${primary}`}>{primary === 'pdf' ? 'PDF' : 'DOC'}</span>
+        <div className="ask__artifact-text">
+          <span className="ask__artifact-title">{doc.title}</span>
+          <span className="ask__artifact-sub">{primary === 'pdf' ? 'PDF document' : 'Word document'} · {doc.content.split(/\s+/).filter(Boolean).length} words</span>
+        </div>
+      </div>
+      {open && (
+        <div className="ask__artifact-preview ask__markdown">
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>{doc.content}</ReactMarkdown>
+        </div>
+      )}
+      {error && <p className="ask__artifact-error">{error}</p>}
+      <div className="ask__artifact-actions">
+        <button type="button" className="ask__artifact-btn ask__artifact-btn--primary" onClick={() => run(primary)} disabled={!!busy}>
+          {busy === primary ? 'Preparing…' : `Download ${primary === 'pdf' ? 'PDF' : 'Word'}`}
+        </button>
+        <button type="button" className="ask__artifact-btn" onClick={() => run(primary === 'pdf' ? 'docx' : 'pdf')} disabled={!!busy}>
+          {busy && busy !== primary ? 'Preparing…' : primary === 'pdf' ? 'Word' : 'PDF'}
+        </button>
+        <button type="button" className="ask__artifact-btn ask__artifact-btn--ghost" onClick={() => setOpen((v) => !v)}>
+          {open ? 'Hide preview' : 'Preview'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TableCard({ table }) {
+  const preview = table.rows.slice(0, 5);
+  return (
+    <div className="ask__artifact">
+      <div className="ask__artifact-head">
+        <span className="ask__file-icon ask__file-icon--xls">XLS</span>
+        <div className="ask__artifact-text">
+          <span className="ask__artifact-title">{table.title}</span>
+          <span className="ask__artifact-sub">{table.rows.length} row{table.rows.length === 1 ? '' : 's'} · {table.columns.length} columns · opens in Excel</span>
+        </div>
+      </div>
+      {preview.length > 0 && (
+        <div className="ask__markdown-table-wrap ask__artifact-table">
+          <table>
+            <thead><tr>{table.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+            <tbody>
+              {preview.map((r, i) => (
+                <tr key={i}>{(Array.isArray(r) ? r : []).map((v, j) => <td key={j}>{String(v ?? '')}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {table.rows.length > preview.length && <p className="ask__artifact-sub">and {table.rows.length - preview.length} more in the file</p>}
+      <div className="ask__artifact-actions">
+        <button type="button" className="ask__artifact-btn ask__artifact-btn--primary" onClick={() => downloadCsv(table.title, table.columns, table.rows)}>
+          Download for Excel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Markdown with {{field:KEY}} merge fields -> Template build HTML, where each
+// field is a placeholder chip the agreement generator fills in.
+async function templateHtmlFromMarkdown(markdown) {
+  const { directFields, lookupGroups } = await buildFieldGroups();
+  const labels = new Map([...directFields, ...lookupGroups.flatMap((g) => g.fields)].map((f) => [f.placeholder, f.label]));
+  const tokens = [];
+  const marked = String(markdown || '').replace(/\{\{\s*field:([^}]+?)\s*\}\}/g, (_, key) => {
+    tokens.push(key.trim());
+    return `@@FIELD${tokens.length - 1}@@`;
+  });
+  const escape = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const html = markdownToHtml(marked).replace(/@@FIELD(\d+)@@/g, (_, i) => {
+    const key = tokens[Number(i)];
+    if (!labels.has(key)) return `[${escape(key)}]`;
+    return `<span class="tpl-placeholder" contenteditable="false" data-field="${escape(key)}">{{${escape(labels.get(key))}}}</span>`;
+  });
+  const used = [...new Set(tokens.filter((k) => labels.has(k)).map((k) => labels.get(k)))];
+  return { html, fieldsUsed: used };
+}
+
+// Shows {{field:KEY}} with the field's label (as in Template build) in the
+// card's preview.
+const previewTemplate = (md, labels) =>
+  String(md || '').replace(/\{\{\s*field:([^}]+?)\s*\}\}/g, (_, k) => `**[${labels?.get(k.trim()) || k.trim()}]**`);
+
+const AGREEMENT_CHANGE_LABELS = { status: 'Status', endDate: 'End date', autoRenewal: 'Auto-renewal', noticePeriodDays: 'Notice period (days)' };
+
+// Something Ask E prepared; nothing happens until the user confirms.
+function ActionCard({ action, onConfirm, onCancel }) {
+  const i = action.input || {};
+  const isTask = action.kind === 'task';
+  const isTemplate = action.kind === 'template';
+  const [showPreview, setShowPreview] = useState(false);
+  const [fieldLabels, setFieldLabels] = useState(null);
+  useEffect(() => {
+    if (!isTemplate || !showPreview || fieldLabels) return;
+    buildFieldGroups()
+      .then(({ directFields, lookupGroups }) =>
+        setFieldLabels(new Map([...directFields, ...lookupGroups.flatMap((g) => g.fields)].map((f) => [f.placeholder, f.label])))
+      )
+      .catch(() => setFieldLabels(new Map()));
+  }, [isTemplate, showPreview, fieldLabels]);
+  const lines = isTemplate
+    ? [
+        ['Template', i.name],
+        i.agreementType && ['Type', `${[i.agreementType, i.agreementSubtype].filter(Boolean).join(' / ')}${i.newType ? ' (new type)' : ''}`],
+        i.language && ['Language', i.language],
+        ['Merge fields', String((String(i.content || '').match(/\{\{\s*field:/g) || []).length)],
+        i.note && ['Note', i.note],
+      ]
+    : isTask
+    ? [
+        ['Task', i.title],
+        i.dueDate && ['Due', i.dueDate],
+        ['For', i.assigneeEmail || 'You'],
+        i.agreementTitle && ['Agreement', i.agreementTitle],
+        i.priority && i.priority !== 'normal' && ['Priority', i.priority],
+        i.details && ['Details', i.details],
+      ]
+    : [
+        ['Agreement', i.agreementTitle || i.agreementId],
+        ...Object.keys(AGREEMENT_CHANGE_LABELS)
+          .filter((k) => i[k] !== undefined && i[k] !== null && i[k] !== '')
+          .map((k) => [AGREEMENT_CHANGE_LABELS[k], typeof i[k] === 'boolean' ? (i[k] ? 'On' : 'Off') : String(i[k])]),
+        i.reason && ['Why', i.reason],
+      ];
+  return (
+    <div className={`ask__action ask__action--${action.state}`}>
+      <div className="ask__action-head">
+        <span className="ask__action-icon"><Icon>{isTask ? CAPABILITY_ICONS.actions : CAPABILITY_ICONS.docs}</Icon></span>
+        <span className="ask__action-title">{isTemplate ? 'Create template' : isTask ? 'Create task' : 'Update agreement'}</span>
+        <span className={`ask__action-state ask__action-state--${action.state}`}>
+          {action.state === 'pending' ? 'Waiting for you' : action.state === 'running' ? 'Working…' : action.state === 'done' ? 'Done' : action.state === 'cancelled' ? 'Cancelled' : 'Failed'}
+        </span>
+      </div>
+      <dl className="ask__action-list">
+        {lines.filter(Boolean).map(([k, v]) => (
+          <div key={k} className="ask__action-row"><dt>{k}</dt><dd>{v}</dd></div>
+        ))}
+      </dl>
+      {isTemplate && showPreview && (
+        <div className="ask__artifact-preview ask__markdown">
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>{previewTemplate(i.content, fieldLabels)}</ReactMarkdown>
+        </div>
+      )}
+      {isTemplate && (
+        <button type="button" className="ask__artifact-btn ask__artifact-btn--ghost ask__action-preview-btn" onClick={() => setShowPreview((v) => !v)}>
+          {showPreview ? 'Hide the template' : 'Read the template'}
+        </button>
+      )}
+      {action.state === 'error' && <p className="ask__artifact-error">{action.error || 'Could not do it.'}</p>}
+      {action.state === 'done' && action.link && (
+        <a className="ask__action-link" href={action.link}>Open</a>
+      )}
+      {(action.state === 'pending' || action.state === 'error') && (
+        <div className="ask__artifact-actions">
+          <button type="button" className="ask__artifact-btn ask__artifact-btn--primary" onClick={onConfirm}>Confirm</button>
+          <button type="button" className="ask__artifact-btn ask__artifact-btn--ghost" onClick={onCancel}>Cancel</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Copy / Word / PDF under an answer.
+function AnswerTools({ text }) {
+  const [state, setState] = useState('');
+  const title = (text.match(/^#+\s*(.+)$/m)?.[1] || text.split('\n').find((l) => l.trim()) || 'Ask E answer').replace(/[*_`#]/g, '').slice(0, 60);
+  const run = async (kind) => {
+    setState(kind);
+    try {
+      if (kind === 'copy') {
+        await navigator.clipboard.writeText(text);
+        setState('copied');
+        setTimeout(() => setState(''), 1500);
+        return;
+      }
+      if (kind === 'word') await downloadWord(title, text);
+      else await downloadPdf(title, text);
+    } catch (err) {
+      console.error('Answer export failed:', err);
+    }
+    setState('');
+  };
+  return (
+    <div className="ask__answer-tools">
+      <button type="button" onClick={() => run('copy')} disabled={!!state && state !== 'copied'}>{state === 'copied' ? 'Copied' : 'Copy'}</button>
+      <button type="button" onClick={() => run('word')} disabled={!!state}>{state === 'word' ? 'Preparing…' : 'Word'}</button>
+      <button type="button" onClick={() => run('pdf')} disabled={!!state}>{state === 'pdf' ? 'Preparing…' : 'PDF'}</button>
+    </div>
+  );
+}
+
 function uid() {
   return Math.random().toString(36).slice(2);
 }
@@ -226,10 +489,61 @@ async function executeTool(name, input = {}) {
           status: a.status,
           effectiveDate: a.effectiveDate,
           endDate: a.endDate,
+          noticeDeadline: a.noticeDeadline,
+          autoRenewal: a.autoRenewal,
           createdBy: a.createdBy,
           createdAt: a.createdAt,
         }));
       }
+      case 'list_tasks': {
+        const rows = await listTasks({ status: input.status || 'open' });
+        let mine = rows;
+        if (input.mineOnly) {
+          const me = ((await getCurrentUser())?.email || '').toLowerCase();
+          mine = rows.filter((t) => (t.assigneeEmail || t.createdBy || '').toLowerCase() === me);
+        }
+        return mine.slice(0, 200).map((t) => ({
+          id: t.id,
+          title: t.title,
+          type: t.taskType,
+          status: t.status,
+          dueDate: t.dueDate,
+          priority: t.priority,
+          assignee: t.assigneeEmail || `${t.createdBy} (creator)`,
+          agreementId: t.agreementId,
+          agreementTitle: t.agreementTitle,
+        }));
+      }
+      case 'list_obligations': {
+        const rows = await listAllObligations({ status: input.status || 'open', agreementId: input.agreementId });
+        return rows.slice(0, 200).map((o) => ({
+          id: o.id,
+          description: o.description,
+          responsibleParty: o.responsibleParty,
+          dueDate: o.dueDate,
+          recurrence: o.recurrence,
+          status: o.status,
+          agreementId: o.agreementId,
+          agreementTitle: o.agreementTitle,
+          accountName: o.accountName,
+        }));
+      }
+      case 'list_template_fields': {
+        const [{ directFields, lookupGroups }, config] = await Promise.all([buildFieldGroups(), getBuiltInFieldConfigs('agreement')]);
+        return {
+          fields: [...directFields, ...lookupGroups.flatMap((g) => g.fields)].map((f) => ({ key: f.placeholder, label: f.label })),
+          agreementTypes: config.agreementType || [],
+          agreementSubtypes: config.agreementSubtype || [],
+          note: 'builtin_account = the first party (Account 1), builtin_account2 = the second party (Account 2).',
+        };
+      }
+      case 'create_document':
+      case 'export_table':
+        return { ok: true, shownToUser: 'The file is ready in the chat with a download button.' };
+      case 'propose_create_task':
+      case 'propose_update_agreement':
+      case 'propose_create_template':
+        return { ok: true, proposed: true, note: 'Shown to the user as a card. It is NOT done until the user clicks Confirm.' };
       case 'search_agreements_semantic': {
         if (!input.query) return { error: 'query is required.' };
         try {
@@ -294,18 +608,27 @@ function describeTools(blocks) {
       case 'get_agreement_details': return 'reading a contract';
       case 'get_account_details': return 'looking up an account';
       case 'render_chart': return 'building the chart';
+      case 'list_tasks': return 'checking tasks';
+      case 'list_obligations': return 'checking obligations';
+      case 'create_document': return 'writing the document';
+      case 'export_table': return 'preparing the spreadsheet';
+      case 'propose_create_task': return 'preparing a task';
+      case 'propose_update_agreement': return 'preparing a change';
+      case 'list_template_fields': return 'checking the template fields';
+      case 'propose_create_template': return 'writing the template';
       default: return 'looking something up';
     }
   });
   return `${labels.join(', ')}…`;
 }
 
-async function runConversationTurn(startMessages, onStatus) {
+async function runConversationTurn(startMessages, onStatus, sessionId) {
   let messages = startMessages;
   let chart = null;
+  const artifacts = [];
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     onStatus(round === 0 ? 'Thinking…' : 'Thinking some more…');
-    const response = await sendToClaudeWithTools(messages);
+    const response = await sendToClaudeWithTools(messages, sessionId);
     messages = [...messages, { role: 'assistant', content: response.content }];
 
     if (response.stop_reason === 'tool_use') {
@@ -313,6 +636,16 @@ async function runConversationTurn(startMessages, onStatus) {
       onStatus(describeTools(toolBlocks));
       const chartBlock = toolBlocks.find((b) => b.name === 'render_chart');
       if (chartBlock) chart = chartBlock.input;
+      toolBlocks.forEach((b) => {
+        if (b.name === 'create_document') {
+          artifacts.push({ id: b.id, type: 'document', title: b.input?.title || 'Document', format: b.input?.format === 'pdf' ? 'pdf' : 'docx', content: String(b.input?.content || '') });
+        } else if (b.name === 'export_table') {
+          artifacts.push({ id: b.id, type: 'table', title: b.input?.title || 'Table', columns: b.input?.columns || [], rows: Array.isArray(b.input?.rows) ? b.input.rows : [] });
+        } else if (b.name === 'propose_create_task' || b.name === 'propose_update_agreement' || b.name === 'propose_create_template') {
+          const kind = b.name === 'propose_create_task' ? 'task' : b.name === 'propose_create_template' ? 'template' : 'agreement';
+          artifacts.push({ id: b.id, type: 'action', kind, input: b.input || {}, state: 'pending' });
+        }
+      });
       const results = await Promise.all(
         toolBlocks.map(async (b) => ({
           type: 'tool_result',
@@ -328,9 +661,9 @@ async function runConversationTurn(startMessages, onStatus) {
       .filter((b) => b.type === 'text')
       .map((b) => b.text)
       .join('\n\n');
-    return { text: text || "I couldn't come up with an answer for that.", messages, chart };
+    return { text: text || (artifacts.length ? 'Done, see below.' : "I couldn't come up with an answer for that."), messages, chart, artifacts };
   }
-  return { text: 'This question needs more lookups than usual - try being more specific.', messages };
+  return { text: 'This question needs more lookups than usual - try being more specific.', messages, artifacts };
 }
 
 function AskAIScreen() {
@@ -341,8 +674,13 @@ function AskAIScreen() {
   const [sending, setSending] = useState(false);
   const [statusText, setStatusText] = useState('');
   const scrollRef = useRef(null);
+  const chatLogRef = useRef(chatLog);
+  chatLogRef.current = chatLog;
 
   const [conversationId, setConversationId] = useState(null);
+  // Groups this chat's turns in the AI audit trail (a reopened conversation
+  // continues under its own id).
+  const sessionRef = useRef(`s-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const [conversationTitle, setConversationTitle] = useState('');
   const [conversations, setConversations] = useState([]);
   const [loadingConversations, setLoadingConversations] = useState(true);
@@ -382,9 +720,9 @@ function AskAIScreen() {
     setStatusText('Thinking…');
     try {
       const startMessages = [...history, { role: 'user', content: question }];
-      const { text, messages, chart } = await runConversationTurn(startMessages, setStatusText);
+      const { text, messages, chart, artifacts } = await runConversationTurn(startMessages, setStatusText, sessionRef.current);
       setHistory(messages);
-      const finalChatLog = [...nextChatLog, { id: uid(), role: 'assistant', text, chart: chart || null }];
+      const finalChatLog = [...nextChatLog, { id: uid(), role: 'assistant', text, chart: chart || null, artifacts: artifacts || [] }];
       setChatLog(finalChatLog);
 
       const title = conversationTitle || deriveTitle(question);
@@ -413,6 +751,81 @@ function AskAIScreen() {
     }
   };
 
+  // Runs (or drops) an action Ask E prepared, then saves the conversation so
+  // the card keeps its outcome.
+  const updateArtifact = (msgId, artifactId, patch) => {
+    const next = chatLogRef.current.map((m) =>
+      m.id === msgId ? { ...m, artifacts: (m.artifacts || []).map((a) => (a.id === artifactId ? { ...a, ...patch } : a)) } : m
+    );
+    chatLogRef.current = next;
+    setChatLog(next);
+    if (conversationId && patch.state !== 'running') {
+      saveAskAiConversation({ id: conversationId, title: conversationTitle, chatLog: next, history }).catch((err) =>
+        console.warn('Could not save the action result:', err)
+      );
+    }
+  };
+
+  const handleConfirmAction = async (msgId, action) => {
+    updateArtifact(msgId, action.id, { state: 'running' });
+    const i = action.input || {};
+    try {
+      if (action.kind === 'task') {
+        let accountId = null;
+        if (i.agreementId) accountId = (await getAgreement(i.agreementId))?.accountId || null;
+        const [created] = await createTasks([{
+          title: String(i.title || 'Task').slice(0, 200),
+          details: i.details || '',
+          taskType: i.taskType || 'other',
+          dueDate: /^\d{4}-\d{2}-\d{2}$/.test(i.dueDate || '') ? i.dueDate : '',
+          assigneeEmail: /^\S+@\S+\.\S+$/.test(i.assigneeEmail || '') ? i.assigneeEmail : '',
+          agreementId: i.agreementId || '',
+          accountId,
+          priority: ['low', 'normal', 'high'].includes(i.priority) ? i.priority : 'normal',
+        }], 'agent');
+        updateArtifact(msgId, action.id, { state: 'done', link: `/dashboard/tasks?task=${created.id}` });
+      } else if (action.kind === 'template') {
+        const { html, fieldsUsed } = await templateHtmlFromMarkdown(i.content);
+        if (!String(i.name || '').trim() || !html.trim()) throw new Error('The template is empty.');
+        // A type the organization does not have yet joins its list of types
+        // (admins only; for others the template still keeps the type).
+        const type = String(i.agreementType || '').trim();
+        if (type) {
+          try {
+            const config = await getBuiltInFieldConfigs('agreement');
+            const types = config.agreementType || [];
+            if (!types.some((t) => t.toLowerCase() === type.toLowerCase())) {
+              await updateBuiltInFieldConfig('agreement', 'agreementType', [...types, type]);
+            }
+          } catch (err) {
+            console.warn('Could not add the new agreement type:', err);
+          }
+        }
+        await saveTemplate({
+          name: String(i.name).trim().slice(0, 200),
+          agreementType: i.agreementType || '',
+          agreementSubtype: i.agreementSubtype || '',
+          language: i.language || 'English',
+          contentHtml: html,
+          fieldsUsed,
+        });
+        updateArtifact(msgId, action.id, { state: 'done', link: '/dashboard/templates' });
+      } else {
+        const updates = {};
+        if (i.status) updates.status = i.status;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(i.endDate || '')) updates.endDate = i.endDate;
+        if (typeof i.autoRenewal === 'boolean') updates.autoRenewal = i.autoRenewal;
+        if (Number.isInteger(i.noticePeriodDays) && i.noticePeriodDays >= 0) updates.noticePeriodDays = i.noticePeriodDays;
+        if (!i.agreementId || !Object.keys(updates).length) throw new Error('Nothing to change.');
+        await updateAgreement(i.agreementId, updates);
+        updateArtifact(msgId, action.id, { state: 'done', link: `/dashboard/agreements/${i.agreementId}` });
+      }
+    } catch (err) {
+      console.error('Ask E action failed:', err);
+      updateArtifact(msgId, action.id, { state: 'error', error: err.message || 'Could not do it.' });
+    }
+  };
+
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -427,6 +840,7 @@ function AskAIScreen() {
     setConversationTitle('');
     setShowHistory(false);
     setLinkedIds([]);
+    sessionRef.current = `s-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   };
 
   const handleOpenConversation = async (id) => {
@@ -437,6 +851,7 @@ function AskAIScreen() {
       setChatLog(conv.chatLog);
       setHistory(conv.history);
       setConversationId(conv.id);
+      sessionRef.current = conv.id;
       setConversationTitle(conv.title);
       setLinkedIds(conv.linkedIds);
     } catch (err) {
@@ -593,19 +1008,33 @@ function AskAIScreen() {
           <p className="ask__history-empty">Loading conversation…</p>
         ) : chatLog.length === 0 ? (
           <div className="ask__empty">
-            <p className="ask__empty-title">Try asking something like:</p>
-            <div className="ask__suggestions">
-              {STARTER_PROMPTS.map((p) => (
-                <button key={p} type="button" className="ask__suggestion" onClick={() => handleSend(p)}>
-                  {p}
-                </button>
+            <div className="ask__hero">
+              <h2 className="ask__hero-title">What can I do for you?</h2>
+              <p className="ask__hero-text">Ask about your contracts, get documents in Word or PDF, or let me prepare tasks and changes for you to confirm.</p>
+            </div>
+            <div className="ask__caps">
+              {CAPABILITIES.map((c) => (
+                <div key={c.key} className="ask__cap">
+                  <div className="ask__cap-head">
+                    <span className={`ask__cap-icon ask__cap-icon--${c.key}`}><Icon>{CAPABILITY_ICONS[c.key]}</Icon></span>
+                    <div>
+                      <span className="ask__cap-title">{c.title}</span>
+                      <span className="ask__cap-text">{c.text}</span>
+                    </div>
+                  </div>
+                  {c.prompts.map((p) => (
+                    <button key={p} type="button" className="ask__cap-prompt" onClick={() => handleSend(p)}>
+                      {p}
+                    </button>
+                  ))}
+                </div>
               ))}
             </div>
           </div>
         ) : (
           chatLog.map((msg) => (
             <div key={msg.id} className={`ask__bubble-row ask__bubble-row--${msg.role}`}>
-              <div className={`ask__bubble ask__bubble--${msg.role} ${msg.chart ? 'ask__bubble--chart' : ''}`}>
+              <div className={`ask__bubble ask__bubble--${msg.role} ${msg.chart || (msg.artifacts || []).length ? 'ask__bubble--chart' : ''}`}>
                 {msg.chart && <ChartBubble chart={msg.chart} />}
                 {msg.role === 'assistant' ? (
                   <div className="ask__markdown">
@@ -616,6 +1045,25 @@ function AskAIScreen() {
                 ) : (
                   msg.text
                 )}
+                {(msg.artifacts || []).length > 0 && (
+                  <div className="ask__artifacts">
+                    {msg.artifacts.map((a) =>
+                      a.type === 'document' ? (
+                        <DocumentCard key={a.id} doc={a} />
+                      ) : a.type === 'table' ? (
+                        <TableCard key={a.id} table={a} />
+                      ) : (
+                        <ActionCard
+                          key={a.id}
+                          action={a}
+                          onConfirm={() => handleConfirmAction(msg.id, a)}
+                          onCancel={() => updateArtifact(msg.id, a.id, { state: 'cancelled' })}
+                        />
+                      )
+                    )}
+                  </div>
+                )}
+                {msg.role === 'assistant' && msg.text && msg.text.length > 200 && <AnswerTools text={msg.text} />}
               </div>
             </div>
           ))
@@ -649,7 +1097,7 @@ function AskAIScreen() {
       <div className="ask__composer">
         <textarea
           className="ask__input"
-          placeholder="Ask about your accounts, agreements, or contract clauses…"
+          placeholder="Ask, or tell me what to do: “write a renewal notice for Thames in Word”, “create a task for Ana by Friday”…"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}

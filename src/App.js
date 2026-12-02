@@ -113,10 +113,10 @@ function App() {
           <Route path="accounts/:accountId" element={<AccountDetailScreen />} />
           <Route path="dashboards" element={<DashboardsScreen />} />
           <Route path="templates" element={canWrite ? <TemplateBuildScreen /> : <Navigate to="/dashboard/agreements" replace />} />
-          <Route path="tasks" element={<TasksScreen />} />
+          <Route path="tasks" element={canWrite ? <TasksScreen /> : <Navigate to="/dashboard/agreements" replace />} />
           <Route path="draft" element={canWrite && featureOn(aiFeatures, 'drafting') ? <DraftStudioScreen /> : <Navigate to="/dashboard/agreements" replace />} />
-          <Route path="ask-ai" element={featureOn(aiFeatures, 'ask_ai') ? <AskAIScreen /> : <Navigate to="/dashboard/agreements" replace />} />
-          <Route path="settings" element={canWrite ? <SettingsScreen /> : <Navigate to="/dashboard/agreements" replace />} />
+          <Route path="ask-ai" element={canWrite && featureOn(aiFeatures, 'ask_ai') ? <AskAIScreen /> : <Navigate to="/dashboard/agreements" replace />} />
+          <Route path="settings" element={isAdmin ? <SettingsScreen /> : <Navigate to="/dashboard/agreements" replace />} />
           <Route
             path="admin"
             element={isAdmin ? <AdminScreen /> : <Navigate to="/dashboard/agreements" replace />}

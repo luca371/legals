@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders, jsonResponse, serveWithCors } from '../_shared/cors.ts';
 import { getAccessToken, getEnvelopeDocument, getEnvelopeStatus } from '../_shared/docusign.ts';
 import type { Row } from '../_shared/agent-docs.ts';
+import { type AdobeAccess, getAdobeSignedDocument, getAdobeStatus, loadAdobeAccess } from '../_shared/adobesign.ts';
 
 // Keeps signatures up to date without anyone pressing "Refresh": every 30
 // minutes (pg_cron, shared secret, --no-verify-jwt) it asks DocuSign about the
@@ -44,12 +45,23 @@ serveWithCors(async (req) => {
     );
     if (!open.length) return jsonResponse({ ok: true, checked, completed, failed });
 
-    const accessToken = await getAccessToken({
-      integrationKey: Deno.env.get('DOCUSIGN_INTEGRATION_KEY'),
-      userId: Deno.env.get('DOCUSIGN_USER_ID'),
-      privateKey: Deno.env.get('DOCUSIGN_PRIVATE_KEY'),
-    });
+    // DocuSign is one shared account; Adobe Sign is each organization's own.
+    const needsDocusign = open.some((a: Row) =>
+      (a.docusign_envelopes || []).some((e: Row) => e.envelopeId && !e.manual && !FINAL.includes(e.status) && e.provider !== 'adobe_sign')
+    );
+    const accessToken = needsDocusign
+      ? await getAccessToken({
+          integrationKey: Deno.env.get('DOCUSIGN_INTEGRATION_KEY'),
+          userId: Deno.env.get('DOCUSIGN_USER_ID'),
+          privateKey: Deno.env.get('DOCUSIGN_PRIVATE_KEY'),
+        })
+      : '';
     const accountId = Deno.env.get('DOCUSIGN_ACCOUNT_ID');
+    const adobeByTenant = new Map<string, AdobeAccess | null>();
+    const adobeFor = async (tenantId: string) => {
+      if (!adobeByTenant.has(tenantId)) adobeByTenant.set(tenantId, await loadAdobeAccess(admin, tenantId).catch(() => null));
+      return adobeByTenant.get(tenantId) || null;
+    };
 
     for (const agreement of open) {
       if (checked >= MAX_ENVELOPES_PER_RUN || Date.now() - started > TIME_BUDGET_MS) break;
@@ -63,7 +75,11 @@ serveWithCors(async (req) => {
         if (checked >= MAX_ENVELOPES_PER_RUN) break;
         checked += 1;
         try {
-          const status = await getEnvelopeStatus({ accountId, accessToken, envelopeId: env.envelopeId });
+          const adobe = env.provider === 'adobe_sign' ? await adobeFor(agreement.tenant_id) : null;
+          if (env.provider === 'adobe_sign' && !adobe) continue;
+          const status = adobe
+            ? await getAdobeStatus(adobe, env.envelopeId)
+            : await getEnvelopeStatus({ accountId, accessToken, envelopeId: env.envelopeId });
           if (!status?.status || status.status === env.status) continue;
           const patch: Row = { status: status.status };
 
@@ -71,7 +87,9 @@ serveWithCors(async (req) => {
             patch.completedAt = new Date().toISOString();
             if (!env.signedAttachmentId) {
               const documentId = (env.documentCount || 1) > 1 ? 'combined' : undefined;
-              const doc = await getEnvelopeDocument({ accountId, accessToken, envelopeId: env.envelopeId, documentId });
+              const doc = adobe
+                ? await getAdobeSignedDocument(adobe, env.envelopeId)
+                : await getEnvelopeDocument({ accountId, accessToken, envelopeId: env.envelopeId, documentId });
               const baseName = String(env.attachmentName || 'document').replace(/\.[^./]+$/, '');
               const attachment = {
                 id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -107,7 +125,7 @@ serveWithCors(async (req) => {
       if (signed) {
         await admin.from('audit_log').insert({
           tenant_id: agreement.tenant_id,
-          actor_email: 'DocuSign',
+          actor_email: envelopes.some((e) => e.provider === 'adobe_sign' && e.status === 'completed') ? 'Adobe Acrobat Sign' : 'DocuSign',
           action: 'signed',
           object_type: 'agreement',
           object_id: agreement.id,

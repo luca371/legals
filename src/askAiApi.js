@@ -1,5 +1,6 @@
 import { invokeFunction } from './functionsClient';
 
-export async function sendToClaudeWithTools(messages) {
-  return invokeFunction('ask-ai', { messages });
+// sessionId groups the turns of one conversation in the AI audit trail.
+export async function sendToClaudeWithTools(messages, sessionId) {
+  return invokeFunction('ask-ai', { messages, sessionId });
 }

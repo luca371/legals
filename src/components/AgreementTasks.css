@@ -1,0 +1,147 @@
+.agt__form {
+  padding: 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.agt__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0 14px;
+}
+
+.agt__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.agt__list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agt__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.agt__item input[type='checkbox'] {
+  margin-top: 3px;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.agt__item--done .agt__title {
+  text-decoration: line-through;
+  color: var(--color-text-tertiary);
+}
+
+.agt__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.agt__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agt__prio {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+
+.agt__prio--high {
+  background: var(--color-danger);
+}
+
+.agt__prio--normal {
+  background: #f5a623;
+}
+
+.agt__title {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.agt__title:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.agt__type {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+}
+
+.agt__type--progress {
+  background: #e6f4ea;
+  color: #1e7b34;
+}
+
+.agt__stake {
+  margin: 5px 0 0;
+  font-size: 0.78rem;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+}
+
+.agt__stake--high {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.agt__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 5px;
+  font-size: 0.76rem;
+  color: var(--color-text-tertiary);
+}
+
+.agt__overdue {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.agt__empty {
+  font-size: 0.86rem;
+  color: var(--color-text-tertiary);
+}
+
+.agt__toggle {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  color: var(--color-accent);
+  cursor: pointer;
+  margin-bottom: 8px;
+}

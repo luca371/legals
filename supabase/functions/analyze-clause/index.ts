@@ -1,6 +1,7 @@
 import { corsHeaders, jsonResponse, serveWithCors } from '../_shared/cors.ts';
+import { logAi } from '../_shared/ai-log.ts';
 import { ANTHROPIC_MODEL, callAnthropic } from '../_shared/anthropic.ts';
-import { requireUser } from '../_shared/auth.ts';
+import { requireWriter } from '../_shared/auth.ts';
 import { enforceAiLimit } from '../_shared/ratelimit.ts';
 
 const SYSTEM_PROMPT = `You are a contract-drafting assistant embedded in "EsoVia", a contract lifecycle management tool. You are given ONE clause from a contract template (its title, its text, and the template's type/subtype) and asked for an in-depth review of that single clause — the kind of detailed note an experienced contract manager would leave for the drafter. You are NOT providing legal advice — keep it practical, not a definitive legal conclusion.
@@ -28,7 +29,7 @@ serveWithCors(async (req) => {
   }
 
   // Signed-in, active users only: these call paid AI APIs.
-  const auth = await requireUser(req);
+  const auth = await requireWriter(req);
   if ('error' in auth) return jsonResponse({ error: auth.error }, auth.status);
   const limited = await enforceAiLimit(auth, 'analyze-clause');
   if (limited) return limited;
@@ -66,6 +67,16 @@ serveWithCors(async (req) => {
     if (!result || typeof result !== 'object') {
       throw new Error('Unexpected AI response shape (expected a JSON object).');
     }
+
+    await logAi(auth, 'analyze-clause', [
+      { role: 'user', content: `Analyze the clause "${clauseTitle || '(untitled)'}".` },
+      {
+        role: 'assistant',
+        content: `${result.summary || ''}\nScore ${Number(result.score) || 0}, risk ${result.risk || 'medium'}.`,
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      },
+    ]);
 
     return jsonResponse({
       summary: result.summary || '',

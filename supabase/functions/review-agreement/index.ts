@@ -1,6 +1,7 @@
 import { corsHeaders, jsonResponse, serveWithCors } from '../_shared/cors.ts';
+import { logAi } from '../_shared/ai-log.ts';
 import { ANTHROPIC_MODEL, callAnthropic } from '../_shared/anthropic.ts';
-import { requireUser } from '../_shared/auth.ts';
+import { requireWriter } from '../_shared/auth.ts';
 import { enforceAiLimit } from '../_shared/ratelimit.ts';
 import { accountPlaybooks, actionAllowed, actionNotAllowedResponse } from '../_shared/playbooks.ts';
 
@@ -47,7 +48,7 @@ serveWithCors(async (req) => {
   }
 
   // Signed-in, active users only: these call paid AI APIs.
-  const auth = await requireUser(req);
+  const auth = await requireWriter(req);
   if ('error' in auth) return jsonResponse({ error: auth.error }, auth.status);
 
   try {
@@ -86,7 +87,26 @@ serveWithCors(async (req) => {
     const textBlock = (data.content || []).find((c: { type: string }) => c.type === 'text');
     if (!textBlock) throw new Error('No text response from Claude.');
 
-    return jsonResponse(parseReview(textBlock.text));
+    const review = parseReview(textBlock.text);
+    const title = metadata?.title ? `"${metadata.title}"` : 'an agreement';
+    // deno-lint-ignore no-explicit-any
+    const r: any = review;
+    await logAi(auth, 'review-agreement', [
+      { role: 'user', content: `Review ${title} with AI${playbook ? ' (with playbook rules)' : ''}.`, subjectType: 'agreement', subjectId: metadata?.agreementId ?? null },
+      {
+        role: 'assistant',
+        content: [
+          r?.summary || r?.overallSummary || '',
+          Array.isArray(r?.risks) ? `${r.risks.length} risk(s)` : '',
+          Array.isArray(r?.playbookViolations) ? `${r.playbookViolations.length} playbook violation(s)` : '',
+        ].filter(Boolean).join('\n'),
+        subjectType: 'agreement',
+        subjectId: metadata?.agreementId ?? null,
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      },
+    ]);
+    return jsonResponse(review);
   } catch (err) {
     console.error('Review AI error:', err);
     return jsonResponse({ error: 'Review failed.' }, 500);

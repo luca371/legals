@@ -5,6 +5,7 @@ import GuidedTour from '../components/GuidedTour';
 import NotificationBell from '../components/NotificationBell';
 import AskELabel from '../components/AskELabel';
 import { logout } from '../supabase';
+import { useAuth } from '../AuthContext';
 import './DashboardLayout.css';
 
 const SECTION_LABELS = {
@@ -20,6 +21,7 @@ const SECTION_LABELS = {
 };
 
 function DashboardLayout({ user, isAdmin }) {
+  const { canWrite } = useAuth();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
@@ -57,11 +59,12 @@ function DashboardLayout({ user, isAdmin }) {
             <button
               type="button"
               className="dashboard__tour"
+              data-tour="tour-button"
               onClick={() => setTourOpen(true)}
             >
               Take the tour
             </button>
-            <NotificationBell />
+            {canWrite && <span data-tour="notifications" className="dashboard__bell-anchor"><NotificationBell /></span>}
             <span className="dashboard__user-name">{displayName}</span>
             <button className="dashboard__logout" onClick={handleLogout}>
               Log out

@@ -18,6 +18,7 @@ import { streamDraft, createDraftParser } from '../draftApi';
 import { sanitizeDraftHtml, withCaret, splitBlocks, markChanged, htmlToPlainText } from '../draftHtml';
 import { newEditState, registerEdit, buildBlocks, nextToType, typeMore } from '../draftEdits';
 import './DraftStudioScreen.css';
+import { CreateAccountLink } from '../components/CreateAccountLink';
 
 const LANGUAGES = ['English', 'Romanian', 'French', 'German', 'Spanish'];
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -89,8 +90,12 @@ function renderEditState(state) {
 let messageCounter = 0;
 const nextId = () => `m${Date.now()}_${messageCounter++}`;
 
+const newSessionId = () => `d-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
 function DraftStudioScreen() {
   const navigate = useNavigate();
+  // Groups this draft's turns in the AI audit trail.
+  const sessionRef = useRef(newSessionId());
   const location = useLocation();
   // "Start renewal" from an agreement: { id, title } of the agreement renewed.
   const [renewalOf, setRenewalOf] = useState(() => location.state?.renewalOf || null);
@@ -319,6 +324,7 @@ function DraftStudioScreen() {
         messages: history.filter((m) => m.text).map((m) => ({ role: m.role, content: m.text })),
         blocks: baseBlocks,
         renewalOfId: renewalOf?.id,
+        sessionId: sessionRef.current,
         onText: (chunk) => parser.push(chunk),
         signal: controller.signal,
       });
@@ -339,6 +345,7 @@ function DraftStudioScreen() {
   const handleStop = () => abortRef.current?.abort();
 
   const handleNewDraft = () => {
+    sessionRef.current = newSessionId();
     setRenewalOf(null);
     abortRef.current?.abort();
     streamingRef.current = false;
@@ -492,6 +499,15 @@ function DraftStudioScreen() {
       next.delete(key);
       return next;
     });
+  };
+
+  const pickNewAccount = async (field, account) => {
+    try {
+      setAccounts(await listAccounts());
+    } catch (err) {
+      console.error('Failed to reload accounts:', err);
+    }
+    handleFieldChange({ target: { name: field, value: account.id } });
   };
 
   const handleFieldChange = (e) => {
@@ -773,6 +789,7 @@ function DraftStudioScreen() {
                     <option value="">- Select account -</option>
                     {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
+                  <CreateAccountLink onCreated={(a) => pickNewAccount('accountId', a)} />
                 </div>
 
                 <div className="draft__field">
@@ -781,6 +798,7 @@ function DraftStudioScreen() {
                     <option value="">- Select account -</option>
                     {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
+                  <CreateAccountLink onCreated={(a) => pickNewAccount('account2Id', a)} />
                 </div>
 
                 <div className="draft__field">

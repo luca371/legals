@@ -1,18 +1,20 @@
-import { NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import AskELabel from './AskELabel';
 import { useAuth } from '../AuthContext';
 import { featureOn } from '../aiFeatures';
+import { countMyDueTasks } from '../supabase';
 import './Sidebar.css';
 
 const NAV_ITEMS = [
   { path: '/dashboard/agreements', label: 'Agreements', icon: IconAgreements },
   { path: '/dashboard/accounts', label: 'Accounts', icon: IconAccounts },
   { path: '/dashboard/dashboards', label: 'Dashboards', icon: IconDashboards },
-  { path: '/dashboard/tasks', label: 'Tasks', icon: IconTasks },
+  { path: '/dashboard/tasks', label: 'Tasks', icon: IconTasks, writerOnly: true },
   { path: '/dashboard/templates', label: 'Template build', icon: IconTemplates, writerOnly: true },
   { path: '/dashboard/draft', label: 'Draft with AI', icon: IconDraft, writerOnly: true, feature: 'drafting' },
-  { path: '/dashboard/ask-ai', label: 'Ask E', labelNode: <AskELabel />, icon: IconAskAI, feature: 'ask_ai' },
-  { path: '/dashboard/settings', label: 'Settings', icon: IconSettings, writerOnly: true },
+  { path: '/dashboard/ask-ai', label: 'Ask E', labelNode: <AskELabel />, icon: IconAskAI, writerOnly: true, feature: 'ask_ai' },
+  { path: '/dashboard/settings', label: 'Settings', icon: IconSettings, adminOnly: true },
 ];
 
 const ADMIN_ITEM = { path: '/dashboard/admin', label: 'Admin', icon: IconAdmin };
@@ -20,8 +22,26 @@ const ADMIN_ITEM = { path: '/dashboard/admin', label: 'Admin', icon: IconAdmin }
 function Sidebar({ collapsed, onToggle, isAdmin }) {
   const { canWrite, aiFeatures } = useAuth();
   const navItems = NAV_ITEMS.filter(
-    (item) => (!item.writerOnly || canWrite) && (!item.feature || featureOn(aiFeatures, item.feature))
+    (item) => (!item.writerOnly || canWrite) && (!item.adminOnly || isAdmin) && (!item.feature || featureOn(aiFeatures, item.feature))
   );
+  const location = useLocation();
+  const [due, setDue] = useState({ today: 0, overdue: 0 });
+
+  // My tasks due today or overdue; refreshed on every page change and every
+  // few minutes.
+  useEffect(() => {
+    if (!canWrite) return undefined;
+    let cancelled = false;
+    const load = () =>
+      countMyDueTasks()
+        .then((c) => { if (!cancelled) setDue(c); })
+        .catch(() => {});
+    load();
+    const timer = setInterval(load, 5 * 60 * 1000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [canWrite, location.pathname]);
+
+  const dueCount = due.today + due.overdue;
 
   return (
     <aside className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''}`}>
@@ -53,6 +73,14 @@ function Sidebar({ collapsed, onToggle, isAdmin }) {
           >
             <Icon className="sidebar__icon" />
             <span className="sidebar__label">{labelNode || label}</span>
+            {path === '/dashboard/tasks' && dueCount > 0 && (
+              <span
+                className={`sidebar__count ${due.overdue ? 'sidebar__count--overdue' : ''}`}
+                title={`${due.overdue} overdue, ${due.today} due today`}
+              >
+                {dueCount > 99 ? '99+' : dueCount}
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>

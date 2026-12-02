@@ -1,6 +1,7 @@
 import { corsHeaders, jsonResponse, serveWithCors } from '../_shared/cors.ts';
+import { logAi } from '../_shared/ai-log.ts';
 import { ANTHROPIC_MODEL, callAnthropic } from '../_shared/anthropic.ts';
-import { requireUser } from '../_shared/auth.ts';
+import { requireWriter } from '../_shared/auth.ts';
 import { enforceAiLimit } from '../_shared/ratelimit.ts';
 
 const SYSTEM_PROMPT = `You are a contract-drafting assistant embedded in "EsoVia", a contract lifecycle management tool. You are given a contract TEMPLATE's metadata (agreement type/subtype/language) and its current document text. You are NOT providing legal advice — keep everything practical and template-oriented (a starting point for the drafter to adapt), not definitive legal conclusions.
@@ -34,7 +35,7 @@ serveWithCors(async (req) => {
   }
 
   // Signed-in, active users only: these call paid AI APIs.
-  const auth = await requireUser(req);
+  const auth = await requireWriter(req);
   if ('error' in auth) return jsonResponse({ error: auth.error }, auth.status);
   const limited = await enforceAiLimit(auth, 'suggest-clauses');
   if (limited) return limited;
@@ -72,6 +73,18 @@ serveWithCors(async (req) => {
     if (!result || typeof result !== 'object') {
       throw new Error('Unexpected AI response shape (expected a JSON object).');
     }
+
+    const missing = Array.isArray(result.missingClauses) ? result.missingClauses : [];
+    await logAi(auth, 'suggest-clauses', [
+      { role: 'user', content: `Suggest clauses for a ${metadata.agreementType}${metadata.name ? ` template "${metadata.name}"` : ' template'}.` },
+      {
+        role: 'assistant',
+        // deno-lint-ignore no-explicit-any
+        content: missing.length ? `Suggested: ${missing.map((c: any) => c?.title || c?.name || '').filter(Boolean).join(', ')}` : 'No missing clauses found.',
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      },
+    ]);
 
     return jsonResponse({
       missingClauses: Array.isArray(result.missingClauses) ? result.missingClauses : [],

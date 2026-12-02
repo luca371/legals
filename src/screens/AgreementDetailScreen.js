@@ -47,6 +47,7 @@ import {
 } from '../supabase';
 import { featureOn } from '../aiFeatures';
 import { sendForSignature, getSignatureStatus, getSignedDocument } from '../docusignApi';
+import { listIntegrations } from '../integrationsApi';
 import { sendApprovalEmail, sendActivationEmail, sendReviewEmail } from '../emailApi';
 import { reviewAgreementWithAI } from '../reviewApi';
 import { prepareRenewalBrief, findObligations, proposeApprovers } from '../agentApi';
@@ -55,6 +56,8 @@ import { buildFinalHtmlFromTokens, renderChangeTokensToHtml, listChangeIds, comp
 import './AgreementDetailScreen.css';
 import './ReviewModal.css';
 import { sanitizeDocumentHtml } from '../sanitizeHtml';
+import { CreateAccountLink } from '../components/CreateAccountLink';
+import AgreementTasks from '../components/AgreementTasks';
 
 const PIPELINE_STATUSES = [
   'Draft', 'Generated', 'Import offline', 'In review', 'Reviewed',
@@ -94,6 +97,24 @@ function RenewalIcon() {
     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="agrd__nav-icon">
       <path d="M20 12a8 8 0 1 1-2.3-5.7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       <path d="M20 4v4h-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ActionsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="agrd__nav-icon">
+      <path d="M4 12h11M11 6l6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M20 5v14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function TasksIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="agrd__nav-icon">
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M8.5 12.2l2.4 2.4 4.6-4.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -543,6 +564,12 @@ function AgreementDetailScreen() {
   const [sendingApproval, setSendingApproval] = useState(false);
   const [approvalError, setApprovalError] = useState('');
   const [approvalRequests, setApprovalRequests] = useState([]);
+  // Reviews, approvals and signatures still waiting for an answer (the
+  // number on the Actions tab).
+  const pendingActionCount =
+    reviewRequests.filter((r) => r.status === 'Pending').length +
+    approvalRequests.filter((r) => r.status === 'Pending').length +
+    ((agreement?.docusignEnvelopes) || []).filter((e) => !e.manual && !['completed', 'declined', 'voided'].includes(e.status)).length;
   const [copiedApprovalId, setCopiedApprovalId] = useState('');
 
   const [showReviewAIModal, setShowReviewAIModal] = useState(false);
@@ -566,6 +593,8 @@ function AgreementDetailScreen() {
   const [signersList, setSignersList] = useState([{ name: '', email: '' }]);
   const [ccList, setCcList] = useState([]);
   const [signatureMessage, setSignatureMessage] = useState('');
+  const [signatureProvider, setSignatureProvider] = useState('docusign');
+  const [adobeConnected, setAdobeConnected] = useState(false);
   const [sendingSignature, setSendingSignature] = useState(false);
   const [markingManualSignature, setMarkingManualSignature] = useState(false);
   const [signatureError, setSignatureError] = useState('');
@@ -685,6 +714,16 @@ function AgreementDetailScreen() {
   };
 
   const handleCancelEdit = () => { setEditing(false); setForm(null); };
+
+  const pickNewAccount = async (field, account) => {
+    try {
+      setAccounts(await listAccounts());
+    } catch (err) {
+      console.error('Failed to reload accounts:', err);
+    }
+    const nameField = field === 'accountId' ? 'accountName' : 'account2Name';
+    setForm((prev) => ({ ...prev, [field]: account.id, [nameField]: account.name }));
+  };
 
   const handleFormChange = (e) => {
     const { name, value } = e.target;
@@ -1271,7 +1310,7 @@ function AgreementDetailScreen() {
         setReviewError(emailWarning);
       } else {
         setShowReviewModal(false);
-        setActiveNav('attachments');
+        setActiveNav('actions');
       }
     } catch (err) {
       console.error('Failed to send document for review:', err);
@@ -1510,7 +1549,7 @@ function AgreementDetailScreen() {
       }
 
       setShowApprovalModal(false);
-      setActiveNav('attachments');
+      setActiveNav('actions');
       await load();
     } catch (err) {
       console.error('Failed to send for approval:', err);
@@ -1688,6 +1727,10 @@ function AgreementDetailScreen() {
   const openSignatureModal = () => {
     setShowSignatureModal(true);
     setSignatureError('');
+    setSignatureProvider('docusign');
+    listIntegrations()
+      .then((rows) => setAdobeConnected(rows.some((r) => r.provider === 'adobe_sign' && r.status === 'connected')))
+      .catch(() => setAdobeConnected(false));
     setSignersList([{ name: '', email: '' }]);
     setCcList([]);
     setSignatureMessage('');
@@ -1799,10 +1842,12 @@ function AgreementDetailScreen() {
         ccRecipients,
         emailSubject: `Please sign: ${agreement.title}`,
         emailMessage: signatureMessage,
+        provider: signatureProvider,
       });
 
       await addDocusignEnvelope(agreementId, {
         envelopeId: envelope.envelopeId,
+        provider: signatureProvider,
         attachmentName: combinedName,
         documentCount: documents.length,
         signers,
@@ -1817,7 +1862,7 @@ function AgreementDetailScreen() {
       }
 
       setShowSignatureModal(false);
-      setActiveNav('attachments');
+      setActiveNav('actions');
       await load();
     } catch (err) {
       console.error('Failed to send for signature:', err);
@@ -1859,7 +1904,7 @@ function AgreementDetailScreen() {
       }
 
       setShowSignatureModal(false);
-      setActiveNav('attachments');
+      setActiveNav('actions');
       await load();
     } catch (err) {
       console.error('Failed to mark as signed manually:', err);
@@ -1872,17 +1917,17 @@ function AgreementDetailScreen() {
   const handleRefreshEnvelopeStatus = async (envelopeId) => {
     setRefreshingEnvelopeId(envelopeId);
     try {
-      const status = await getSignatureStatus(envelopeId);
-      const patch = { status: status.status };
-
       const envelope = (agreement.docusignEnvelopes || []).find((e) => e.envelopeId === envelopeId);
+      const provider = envelope?.provider || 'docusign';
+      const status = await getSignatureStatus(envelopeId, provider);
+      const patch = { status: status.status };
 
       if (status.status === 'completed') {
         patch.completedAt = new Date().toISOString();
 
         if (!envelope?.signedAttachmentId) {
           const documentId = (envelope?.documentCount || 1) > 1 ? 'combined' : undefined;
-          const signedDoc = await getSignedDocument(envelopeId, documentId);
+          const signedDoc = await getSignedDocument(envelopeId, documentId, provider);
           const baseName = (envelope?.attachmentName || 'document').replace(/\.[^./]+$/, '');
           const signedAttachment = {
             id: `att_${Date.now()}`,
@@ -2186,6 +2231,7 @@ function AgreementDetailScreen() {
       const playbook = selectedPlaybooks.map(playbookToReviewText).join('\n\n');
 
       const metadata = {
+        agreementId,
         accountId: agreement.accountId || null,
         title: agreement.title,
         accountName: agreement.accountName,
@@ -2314,11 +2360,24 @@ function AgreementDetailScreen() {
             <AttachmentsIcon />
             <span className="agrd__nav-label">Files</span>
           </button>
-          <button className={`agrd__nav-btn ${activeNav === 'obligations' ? 'agrd__nav-btn--active' : ''}`} onClick={() => setActiveNav('obligations')} title="Obligations">
-            <ObligationsIcon />
-            <span className="agrd__nav-label">Obligations</span>
+          <button className={`agrd__nav-btn ${activeNav === 'actions' ? 'agrd__nav-btn--active' : ''}`} onClick={() => setActiveNav('actions')} title="Reviews, approvals and signatures">
+            <ActionsIcon />
+            <span className="agrd__nav-label">Actions</span>
+            {(pendingActionCount > 0) && <span className="agrd__nav-count">{pendingActionCount}</span>}
           </button>
+          {featureOn(aiFeatures, 'obligations') && (
+            <button className={`agrd__nav-btn ${activeNav === 'obligations' ? 'agrd__nav-btn--active' : ''}`} onClick={() => setActiveNav('obligations')} title="Obligations">
+              <ObligationsIcon />
+              <span className="agrd__nav-label">Obligations</span>
+            </button>
+          )}
           {canWrite && (
+            <button className={`agrd__nav-btn ${activeNav === 'tasks' ? 'agrd__nav-btn--active' : ''}`} onClick={() => setActiveNav('tasks')} title="Tasks">
+              <TasksIcon />
+              <span className="agrd__nav-label">Tasks</span>
+            </button>
+          )}
+          {canWrite && featureOn(aiFeatures, 'renewals') && (
             <button className={`agrd__nav-btn ${activeNav === 'renewal' ? 'agrd__nav-btn--active' : ''}`} onClick={() => setActiveNav('renewal')} title="Renewal">
               <RenewalIcon />
               <span className="agrd__nav-label">Renewal</span>
@@ -2404,6 +2463,7 @@ function AgreementDetailScreen() {
                           <option value="">- Select account -</option>
                           {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                         </select>
+                        <CreateAccountLink onCreated={(a) => pickNewAccount('accountId', a)} />
                       </div>
 
                       <div className="agrd__field">
@@ -2412,6 +2472,7 @@ function AgreementDetailScreen() {
                           <option value="">- Select account -</option>
                           {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                         </select>
+                        <CreateAccountLink onCreated={(a) => pickNewAccount('account2Id', a)} />
                       </div>
 
                       <div className="agrd__field">
@@ -2496,7 +2557,11 @@ function AgreementDetailScreen() {
               </>
             )}
 
-            {activeNav === 'obligations' && (
+            {activeNav === 'tasks' && canWrite && agreement && (
+              <AgreementTasks agreementId={agreementId} accountId={agreement.accountId || null} canWrite={canWrite} />
+            )}
+
+            {activeNav === 'obligations' && featureOn(aiFeatures, 'obligations') && (
               <>
                 <div className="agrd__content-header">
                   <h3 className="agrd__content-title">Obligations</h3>
@@ -2507,9 +2572,13 @@ function AgreementDetailScreen() {
                   )}
                 </div>
                 <p className="agrd__renewal-hint">
-                  Who must do what, and by when, under this agreement. The AI only proposes: nothing is saved until
-                  you tick the ones that are right and save them. It can miss or misread an obligation, so check each
-                  one against the quoted clause.
+                  Who must do what, and by when, under this agreement.
+                  {featureOn(aiFeatures, 'obligations') && (
+                    <>
+                      {' '}The AI only proposes: nothing is saved until you tick the ones that are right and save them.
+                      It can miss or misread an obligation, so check each one against the quoted clause.
+                    </>
+                  )}
                 </p>
 
                 {obligationsError && <p className="agrd__error">{obligationsError}</p>}
@@ -2606,7 +2675,7 @@ function AgreementDetailScreen() {
               </>
             )}
 
-            {activeNav === 'renewal' && canWrite && (
+            {activeNav === 'renewal' && canWrite && featureOn(aiFeatures, 'renewals') && (
               <>
                 <div className="agrd__content-header">
                   <h3 className="agrd__content-title">Renewal</h3>
@@ -2667,11 +2736,13 @@ function AgreementDetailScreen() {
                     <p className="agrd__renewal-source">Manage them in Tasks.</p>
                   </div>
                 )}
-                <p className="agrd__renewal-hint">
-                  An AI agent reads this agreement and prepares what you need before it ends: the term, notice
-                  deadlines, whether it renews on its own, and a recommendation. It only reads - it never changes,
-                  sends or signs anything. It is not legal advice, so check the points before relying on them.
-                </p>
+                {featureOn(aiFeatures, 'renewals') && (
+                  <p className="agrd__renewal-hint">
+                    An AI agent reads this agreement and prepares what you need before it ends: the term, notice
+                    deadlines, whether it renews on its own, and a recommendation. It only reads - it never changes,
+                    sends or signs anything. It is not legal advice, so check the points before relying on them.
+                  </p>
+                )}
 
                 {renewalError && <p className="agrd__error">{renewalError}</p>}
                 {renewalLoading && <p className="agrd__renewal-hint">Reading the agreement and preparing the brief. This can take up to a minute.</p>}
@@ -2786,12 +2857,20 @@ function AgreementDetailScreen() {
               </>
             )}
 
-            {activeNav === 'attachments' && (
+            {activeNav === 'actions' && (
               <>
                 <div className="agrd__content-header">
-                  <h3 className="agrd__content-title">Attachments</h3>
+                  <h3 className="agrd__content-title">Actions</h3>
                 </div>
-
+                <p className="agrd__renewal-hint">
+                  Everything this agreement was sent for: reviews, approvals and signatures, with who answered and where
+                  each one stands. Start a new one from the Actions panel on the right.
+                </p>
+                {reviewRequests.length === 0 && approvalRequests.length === 0 && (agreement.docusignEnvelopes || []).length === 0 && (
+                  <div className="agrd__attachments-empty">
+                    <p>Not sent for review, approval or signature yet.</p>
+                  </div>
+                )}
                 {reviewRequests.length > 0 && (
                   <div className="agrd__review-sessions">
                     <h4 className="agrd__review-sessions-title">Sent for review</h4>
@@ -2928,6 +3007,7 @@ function AgreementDetailScreen() {
                               : (env.signers || []).map((s) => `${s.name} (${s.email})`).join('  →  ')}
                           </span>
                           <span className="agrd__review-session-meta">
+                            {!env.manual && <>{env.provider === 'adobe_sign' ? 'Adobe Acrobat Sign' : 'DocuSign'} · </>}
                             {env.attachmentName} ·{' '}
                             {(env.sentAt || env.completedAt) ? new Date(env.sentAt || env.completedAt).toLocaleDateString() : ''}
                           </span>
@@ -2959,6 +3039,15 @@ function AgreementDetailScreen() {
                     ))}
                   </div>
                 )}
+              </>
+            )}
+
+            {activeNav === 'attachments' && (
+              <>
+                <div className="agrd__content-header">
+                  <h3 className="agrd__content-title">Attachments</h3>
+                </div>
+
                 {(agreement.attachments || []).length === 0 ? (
                   <div className="agrd__attachments-empty">
                     <p>No attachments yet. Use "Generate agreement" from the Actions panel to create one.</p>
@@ -3058,7 +3147,7 @@ function AgreementDetailScreen() {
                   {showAll && (
                     <button className="agrd__btn-secondary-sm" onClick={openApprovalModal}>Send for approval</button>
                   )}
-                  {showAll && (
+                  {showAll && featureOn(aiFeatures, 'review') && (
                     <button className="agrd__btn-secondary-sm arv__trigger-btn" onClick={handleOpenReviewAI}>
                       <SparkleIcon /> Review with AI
                     </button>
@@ -4135,16 +4224,42 @@ function AgreementDetailScreen() {
 
       {showSignatureModal && (
         <div className="agrd__modal-backdrop" onClick={closeSignatureModal}>
-          <div className="agrd__modal agrd__modal--wide" onClick={(e) => e.stopPropagation()}>
+          <div className="agrd__modal agrd__modal--wide agrd__modal--sig" onClick={(e) => e.stopPropagation()}>
             <div className="agrd__modal-scroll">
               <h3 className="agrd__modal-title">Send for signature</h3>
+              {adobeConnected && (
+                <div className="agrd__provider-pick" role="radiogroup" aria-label="Signature provider">
+                  {[['docusign', 'DocuSign'], ['adobe_sign', 'Adobe Acrobat Sign']].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="radio"
+                      aria-checked={signatureProvider === key}
+                      className={`agrd__provider-btn ${signatureProvider === key ? 'agrd__provider-btn--active' : ''}`}
+                      onClick={() => setSignatureProvider(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <p className="agrd__modal-subtitle">
-                Sends the document to DocuSign for e-signature. Sandbox mode - signatures aren't legally binding yet.
-                {signersList.length > 1 && ` Make sure the document also has the matching /sig{n}/, /name{n}/, /title{n}/, /date{n}/ tags for each of the ${signersList.length} signers.`}
+                {signatureProvider === 'adobe_sign' ? (
+                  <>
+                    Sends the document with your organization's Adobe Acrobat Sign account. Signers sign in the order
+                    listed. If the document has no signature fields, Adobe adds a signature page at the end.
+                  </>
+                ) : (
+                  <>
+                    Sends the document to DocuSign for e-signature. Sandbox mode - signatures aren't legally binding yet.
+                    {signersList.length > 1 && ` Make sure the document also has the matching /sig{n}/, /name{n}/, /title{n}/, /date{n}/ tags for each of the ${signersList.length} signers.`}
+                  </>
+                )}
               </p>
 
               {signatureError && <p className="agrd__error">{signatureError}</p>}
 
+              <section className="agrd__sig-section">
               <h4 className="agrd__review-section-title">Documents</h4>
               <p className="agrd__modal-hint">
                 Select one or more - everything checked gets sent together in a single signing envelope.
@@ -4172,14 +4287,22 @@ function AgreementDetailScreen() {
                 </div>
               )}
 
-              <button
-                type="button"
-                className="agrd__attachment-btn agrd__attachment-btn--block"
-                onClick={handleMarkSignedManually}
-                disabled={signatureAttachmentIds.length !== 1 || sendingSignature || markingManualSignature}
-              >
-                {markingManualSignature ? 'Marking as signed…' : 'Signed on paper? Mark as signed manually (select exactly one document)'}
-              </button>
+              <div className="agrd__sig-manual">
+                <span>Signed on paper?</span>
+                <button
+                  type="button"
+                  className="agrd__sig-manual-btn"
+                  onClick={handleMarkSignedManually}
+                  disabled={signatureAttachmentIds.length !== 1 || sendingSignature || markingManualSignature}
+                  title={signatureAttachmentIds.length !== 1 ? 'Select exactly one document' : ''}
+                >
+                  {markingManualSignature ? 'Marking as signed…' : 'Mark as signed manually'}
+                </button>
+                <span className="agrd__sig-manual-hint">(select exactly one document)</span>
+              </div>
+              </section>
+
+              <section className="agrd__sig-section">
 
               {signersList.map((signer, index) => (
                 <div
@@ -4244,6 +4367,9 @@ function AgreementDetailScreen() {
                   Sequential - each signer is only notified after the previous one signs. Drag ⠿ to reorder.
                 </p>
               )}
+              </section>
+
+              <section className="agrd__sig-section">
 
               <h4 className="agrd__review-section-title">
                 Recipients in copy <span className="agrd__modal-hint">(optional, don't sign)</span>
@@ -4281,6 +4407,9 @@ function AgreementDetailScreen() {
                   + Add a recipient in copy
                 </button>
               )}
+              </section>
+
+              <section className="agrd__sig-section">
 
               <h4 className="agrd__review-section-title">Message</h4>
               <textarea
@@ -4290,6 +4419,7 @@ function AgreementDetailScreen() {
                 onChange={(e) => setSignatureMessage(e.target.value)}
                 rows={3}
               />
+              </section>
             </div>
 
             <div className="agrd__modal-actions">
@@ -4320,35 +4450,52 @@ function AgreementDetailScreen() {
 
               {activateError && <p className="agrd__error">{activateError}</p>}
 
-              <h4 className="agrd__review-section-title">Notify user (optional)</h4>
-              <input
-                type="text"
-                className="agrd__input"
-                placeholder="Name (optional)"
-                value={activateNotifyName}
-                onChange={(e) => setActivateNotifyName(e.target.value)}
-              />
-              <input
-                type="email"
-                className="agrd__input"
-                placeholder="Leave empty to activate without notifying anyone"
-                value={activateNotifyEmail}
-                onChange={(e) => setActivateNotifyEmail(e.target.value)}
-              />
-              <input
-                type="text"
-                className="agrd__input"
-                placeholder="CC (optional): cc@company.com, another-cc@company.com"
-                value={activateCc}
-                onChange={(e) => setActivateCc(e.target.value)}
-              />
-              <textarea
-                className="agrd__input agrd__textarea"
-                placeholder="Optional message"
-                value={activateMessage}
-                onChange={(e) => setActivateMessage(e.target.value)}
-                rows={3}
-              />
+              <h4 className="agrd__review-section-title">Notify someone (optional)</h4>
+              <div className="agrd__field">
+                <label className="agrd__label" htmlFor="activate-email">Email</label>
+                <input
+                  id="activate-email"
+                  type="email"
+                  className="agrd__input"
+                  placeholder="name@company.com"
+                  value={activateNotifyEmail}
+                  onChange={(e) => setActivateNotifyEmail(e.target.value)}
+                />
+                <p className="agrd__field-hint">Leave empty to activate without notifying anyone.</p>
+              </div>
+              <div className="agrd__field">
+                <label className="agrd__label" htmlFor="activate-name">Name</label>
+                <input
+                  id="activate-name"
+                  type="text"
+                  className="agrd__input"
+                  placeholder="Their name (optional)"
+                  value={activateNotifyName}
+                  onChange={(e) => setActivateNotifyName(e.target.value)}
+                />
+              </div>
+              <div className="agrd__field">
+                <label className="agrd__label" htmlFor="activate-cc">CC</label>
+                <input
+                  id="activate-cc"
+                  type="text"
+                  className="agrd__input"
+                  placeholder="cc@company.com, another-cc@company.com"
+                  value={activateCc}
+                  onChange={(e) => setActivateCc(e.target.value)}
+                />
+              </div>
+              <div className="agrd__field">
+                <label className="agrd__label" htmlFor="activate-message">Message</label>
+                <textarea
+                  id="activate-message"
+                  className="agrd__input agrd__textarea agrd__textarea--flush"
+                  placeholder="Optional message included in the email"
+                  value={activateMessage}
+                  onChange={(e) => setActivateMessage(e.target.value)}
+                  rows={3}
+                />
+              </div>
             </div>
 
             <div className="agrd__modal-actions">

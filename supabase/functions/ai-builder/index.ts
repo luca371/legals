@@ -1,6 +1,7 @@
 import { corsHeaders, jsonResponse, serveWithCors } from '../_shared/cors.ts';
+import { logAi } from '../_shared/ai-log.ts';
 import { ANTHROPIC_MODEL, callAnthropic } from '../_shared/anthropic.ts';
-import { requireUser } from '../_shared/auth.ts';
+import { requireWriter } from '../_shared/auth.ts';
 import { enforceAiLimit } from '../_shared/ratelimit.ts';
 
 const SYSTEM_PROMPT = `You are embedded in "EsoVia", a contract lifecycle management tool. You are given the plain text of a contract template and a list of available data fields (each with a human label and a placeholder code).
@@ -62,7 +63,7 @@ serveWithCors(async (req) => {
   }
 
   // Signed-in, active users only: these call paid AI APIs.
-  const auth = await requireUser(req);
+  const auth = await requireWriter(req);
   if ('error' in auth) return jsonResponse({ error: auth.error }, auth.status);
   const limited = await enforceAiLimit(auth, 'ai-builder');
   if (limited) return limited;
@@ -89,6 +90,16 @@ serveWithCors(async (req) => {
     if (!Array.isArray(suggestions)) {
       throw new Error('Unexpected AI response shape (expected a JSON array).');
     }
+
+    await logAi(auth, 'ai-builder', [
+      { role: 'user', content: `Suggest where to place ${fields.length} template field(s).` },
+      {
+        role: 'assistant',
+        content: `${suggestions.length} placement(s) suggested.`,
+        inputTokens: data.usage?.input_tokens ?? 0,
+        outputTokens: data.usage?.output_tokens ?? 0,
+      },
+    ]);
 
     return jsonResponse({ suggestions });
   } catch (err) {

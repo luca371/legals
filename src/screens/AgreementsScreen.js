@@ -16,6 +16,7 @@ import {
 } from '../supabase';
 import { useAuth } from '../AuthContext';
 import './AgreementsScreen.css';
+import { CreateAccountLink } from '../components/CreateAccountLink';
 
 const LANGUAGES = ['English', 'Romanian', 'French', 'German', 'Spanish'];
 
@@ -286,6 +287,16 @@ function AgreementsScreen() {
     }
   };
 
+  const pickNewAccount = async (field, account) => {
+    try {
+      setAccounts(await listAccounts());
+    } catch (err) {
+      console.error('Failed to reload accounts:', err);
+    }
+    const nameField = field === 'accountId' ? 'accountName' : 'account2Name';
+    setForm((prev) => ({ ...prev, [field]: account.id, [nameField]: account.name }));
+  };
+
   const handleFormChange = (e) => {
     const { name, value } = e.target;
     if (name === 'account2Id') {
@@ -522,6 +533,7 @@ function AgreementsScreen() {
                         <option value="">- Select account -</option>
                         {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                       </select>
+                      <CreateAccountLink onCreated={(a) => pickNewAccount('accountId', a)} />
                     </div>
 
                     <div className="agr__field">
@@ -530,6 +542,7 @@ function AgreementsScreen() {
                         <option value="">- Select account -</option>
                         {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                       </select>
+                      <CreateAccountLink onCreated={(a) => pickNewAccount('account2Id', a)} />
                     </div>
 
                     <div className="agr__field">

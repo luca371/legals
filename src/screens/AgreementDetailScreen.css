@@ -1167,6 +1167,16 @@
   font-family: var(--font-sans);
 }
 
+.agrd__textarea--flush {
+  margin-top: 0;
+}
+
+.agrd__field-hint {
+  font-size: 0.76rem;
+  color: var(--color-text-tertiary);
+  margin: 5px 0 0;
+}
+
 .agrd__review-sessions {
   margin-bottom: 20px;
   padding-bottom: 18px;
@@ -1681,4 +1691,153 @@
 
 .agrd__route-hint {
   font-weight: 600;
+}
+
+/* Signature provider choice (DocuSign / Adobe Acrobat Sign) */
+.agrd__provider-pick {
+  display: inline-flex;
+  padding: 3px;
+  margin: 2px 0 10px;
+  background: var(--color-bg);
+  border-radius: var(--radius-md);
+}
+
+.agrd__provider-btn {
+  padding: 7px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.agrd__provider-btn--active {
+  background: var(--color-surface);
+  color: var(--color-accent);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* ---------- Send for signature popup: spacing ---------- */
+
+.agrd__modal--sig .agrd__modal-subtitle {
+  margin-bottom: 18px;
+}
+
+.agrd__sig-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.agrd__sig-section:first-of-type {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.agrd__sig-section:last-of-type {
+  padding-bottom: 4px;
+}
+
+.agrd__modal--sig .agrd__review-section-title {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.agrd__modal--sig .agrd__modal-hint {
+  margin: 0;
+}
+
+.agrd__modal--sig .agrd__merge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.agrd__modal--sig .agrd__template-option {
+  padding: 12px 14px;
+  margin: 0;
+}
+
+.agrd__modal--sig .agrd__recipient-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.agrd__modal--sig .agrd__recipient-fields {
+  gap: 10px;
+}
+
+.agrd__modal--sig .agrd__attachment-btn--block {
+  margin: 2px 0 0;
+}
+
+.agrd__modal--sig .agrd__textarea {
+  margin-top: 0;
+}
+
+.agrd__sig-manual {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.agrd__sig-manual-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.agrd__sig-manual-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.agrd__sig-manual-btn:disabled {
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+.agrd__sig-manual-hint {
+  color: var(--color-text-tertiary);
+}
+
+/* Waiting reviews / approvals / signatures on the Actions tab */
+.agrd__nav-btn {
+  position: relative;
+}
+
+.agrd__nav-count {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f5a623;
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
 }

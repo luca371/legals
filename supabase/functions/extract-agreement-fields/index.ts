@@ -1,7 +1,7 @@
 import { corsHeaders, jsonResponse, serveWithCors } from '../_shared/cors.ts';
 import { ANTHROPIC_MODEL, callAnthropic } from '../_shared/anthropic.ts';
 import { pdfDocumentBlock } from '../_shared/pdf.ts';
-import { requireUser } from '../_shared/auth.ts';
+import { requireWriter } from '../_shared/auth.ts';
 import { enforceAiLimit } from '../_shared/ratelimit.ts';
 
 const SYSTEM_PROMPT = `You are embedded in "EsoVia", a contract lifecycle management tool. The user just uploaded a real contract document (already signed, or prepared offline) to create an agreement record from it. Your job is to read the document and extract the real values for the record's fields, so the user doesn't have to retype what's already in the document.
@@ -64,7 +64,7 @@ serveWithCors(async (req) => {
   }
 
   // Signed-in, active users only: these call paid AI APIs.
-  const auth = await requireUser(req);
+  const auth = await requireWriter(req);
   if ('error' in auth) return jsonResponse({ error: auth.error }, auth.status);
   const limited = await enforceAiLimit(auth, 'extract-agreement-fields');
   if (limited) return limited;

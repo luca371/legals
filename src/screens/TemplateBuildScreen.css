@@ -1044,3 +1044,14 @@
   resize: vertical;
   font-family: var(--font-sans);
 }
+.tpl__setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.tpl__setup-actions .tpl__btn-primary {
+  flex: 1;
+  max-width: 320px;
+}

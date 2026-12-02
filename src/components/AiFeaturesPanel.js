@@ -9,6 +9,23 @@ import './AiFeaturesPanel.css';
 // on to show the balance and the per-feature costs here.
 const SHOW_CREDITS = false;
 
+
+const svg = (paths) => (
+  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">{paths}</svg>
+);
+const st = { stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' };
+const FEATURE_ICONS = {
+  drafting: svg(<><path d="M6 3.5h8l4 4v13H6z" {...st} /><path d="M9 13.5l3-3 2 2-3 3-2.5.5z" {...st} /></>),
+  review: svg(<><circle cx="11" cy="11" r="6" {...st} /><path d="M15.5 15.5L20 20M8.5 11l2 2 3-3.5" {...st} /></>),
+  renewals: svg(<><path d="M20 12a8 8 0 1 1-2.3-5.7" {...st} /><path d="M20 4v4h-4" {...st} /></>),
+  portfolio: svg(<><rect x="3.5" y="7" width="17" height="12.5" rx="2" {...st} /><path d="M9 7V5h6v2M3.5 12.5h17" {...st} /></>),
+  obligations: svg(<><rect x="4.5" y="3.5" width="15" height="17" rx="2" {...st} /><path d="M8 9l1.5 1.5L12 8M8 15l1.5 1.5L12 14M14.5 9.5H16M14.5 15.5H16" {...st} /></>),
+  screening: svg(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" {...st} /><path d="M9 12l2 2 4-4" {...st} /></>),
+  ask_ai: svg(<><path d="M4.5 5.5h15v10h-8l-4 3.5v-3.5h-3z" {...st} /><path d="M9 10.5h6" {...st} /></>),
+  monitoring: svg(<><rect x="3.5" y="5" width="17" height="15" rx="2" {...st} /><path d="M3.5 10h17M8 3v4M16 3v4M8 14.5h3" {...st} /></>),
+  default: svg(<><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" {...st} /></>),
+};
+
 const FEATURE_LABELS = { ...Object.fromEntries(AI_FEATURES.map((f) => [f.key, f.label])), core: 'Core (field extraction, search)' };
 
 // Admin > AI features: switch each AI feature on or off for the organization,
@@ -88,16 +105,28 @@ function AiFeaturesPanel() {
     }
   };
 
-  if (loading) return <div className="admin__panel"><p className="admin__empty">Loading…</p></div>;
+  if (loading) return <div className="aif"><p className="admin__empty">Loading…</p></div>;
 
   const totalCredits = usage.reduce((sum, u) => sum + u.credits, 0);
   const totalCalls = usage.reduce((sum, u) => sum + u.calls, 0);
 
+  const onCount = AI_FEATURES.filter((f) => featureOn(features, f.key)).length;
+  const maxCalls = Math.max(1, ...usage.map((u) => u.calls));
+
   return (
-    <div className="admin__panel aif">
-      <div className="admin__panel-header">
-        <h2 className="admin__panel-title">AI features</h2>
-      </div>
+    <div className="aif">
+      <header className="aif__header">
+        <div>
+          <h2 className="aif__title">AI features</h2>
+          <p className="aif__subtitle">
+            Switch each AI feature on or off for the whole organization. When a feature is off, its buttons and tabs
+            disappear for everyone.
+          </p>
+        </div>
+        <span className="aif__summary">
+          <strong>{onCount}</strong> of {AI_FEATURES.length} on
+        </span>
+      </header>
 
       {error && <p className="aif__error">{error}</p>}
 
@@ -121,40 +150,42 @@ function AiFeaturesPanel() {
       </div>
       )}
 
-      <ul className="aif__list">
+      <div className="aif__grid">
         {AI_FEATURES.map((f) => {
           const on = featureOn(features, f.key);
           return (
-            <li key={f.key} className="aif__item">
-              <div className="aif__text">
-                <span className="aif__name">{f.label}</span>
-                <span className="aif__desc">{f.description}</span>
-                {SHOW_CREDITS && <span className="aif__cost">{f.costs}</span>}
+            <div key={f.key} className={`aif__card ${on ? 'aif__card--on' : ''}`}>
+              <div className="aif__card-top">
+                <span className="aif__icon">{FEATURE_ICONS[f.key] || FEATURE_ICONS.default}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  className={`aif__switch ${on ? 'aif__switch--on' : ''}`}
+                  onClick={() => handleToggle(f.key)}
+                  disabled={savingKey === f.key}
+                  aria-label={`${f.label} ${on ? 'on' : 'off'}`}
+                >
+                  <span className="aif__knob" />
+                </button>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={on}
-                className={`aif__switch ${on ? 'aif__switch--on' : ''}`}
-                onClick={() => handleToggle(f.key)}
-                disabled={savingKey === f.key}
-                aria-label={`${f.label} ${on ? 'on' : 'off'}`}
-              >
-                <span className="aif__knob" />
-              </button>
-            </li>
+              <span className="aif__name">{f.label}</span>
+              <span className="aif__desc">{f.description}</span>
+              {SHOW_CREDITS && <span className="aif__cost">{f.costs}</span>}
+              <span className={`aif__state ${on ? 'aif__state--on' : ''}`}>{savingKey === f.key ? 'Saving…' : on ? 'On' : 'Off'}</span>
+            </div>
           );
         })}
-      </ul>
+      </div>
 
-      <div className="aif__monitor">
-        <div className="aif__item aif__item--plain">
-          <div className="aif__text">
+      <section className={`aif__monitor ${monitoring.enabled ? 'aif__monitor--on' : ''}`}>
+        <div className="aif__monitor-top">
+          <span className="aif__icon aif__icon--large">{FEATURE_ICONS.monitoring}</span>
+          <div className="aif__monitor-text">
             <span className="aif__name">Weekly portfolio monitoring</span>
             <span className="aif__desc">
               Every Monday morning, screens the accounts with live agreements and emails a digest: notice deadlines and
-              end dates in the next 30 days, overdue tasks and obligations, and accounts that need attention. Uses
-              account screening for each account.
+              end dates in the next 30 days, overdue tasks and obligations, and accounts that need attention.
             </span>
           </div>
           <button
@@ -172,14 +203,14 @@ function AiFeaturesPanel() {
         {!featureOn(features, 'screening') && <p className="aif__note">Turn on Account screening to use weekly monitoring.</p>}
         {monitoring.enabled && (
           <div className="aif__recipients">
-            <label className="aif__desc" htmlFor="aif-recipients">Send the digest to (leave empty for all admins)</label>
+            <label className="aif__label" htmlFor="aif-recipients">Send the digest to</label>
             <div className="aif__recipients-row">
               <input
                 id="aif-recipients"
                 className="aif__input"
                 value={monitoring.recipients}
                 onChange={(e) => { setMonitoring({ ...monitoring, recipients: e.target.value }); setMonitoringSaved(false); }}
-                placeholder="legal@company.com, cfo@company.com"
+                placeholder="Empty = all admins. Or: legal@company.com, cfo@company.com"
               />
               <button type="button" className="aif__save" onClick={() => handleSaveMonitoring(monitoring)} disabled={savingMonitoring}>
                 {savingMonitoring ? 'Saving…' : monitoringSaved ? 'Saved' : 'Save'}
@@ -187,31 +218,31 @@ function AiFeaturesPanel() {
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       {usage.length > 0 && (
-        <>
-          <h3 className="aif__subtitle">Usage by feature, last 30 days</h3>
-          <table className="admin__table">
-            <thead>
-              <tr><th>Feature</th><th>Calls</th>{SHOW_CREDITS && <th>Credits</th>}</tr>
-            </thead>
-            <tbody>
-              {usage.map((u) => (
-                <tr key={u.feature}>
-                  <td>{FEATURE_LABELS[u.feature] || u.feature}</td>
-                  <td>{u.calls.toLocaleString()}</td>
-                  {SHOW_CREDITS && <td>{u.credits.toLocaleString()}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
+        <section className="aif__usage">
+          <div className="aif__usage-head">
+            <span className="aif__name">Usage, last 30 days</span>
+            <span className="aif__desc">{totalCalls.toLocaleString()} AI calls{SHOW_CREDITS ? ` · ${totalCredits.toLocaleString()} credits` : ''}</span>
+          </div>
+          <ul className="aif__bars">
+            {[...usage].sort((a, b) => b.calls - a.calls).map((u) => (
+              <li key={u.feature} className="aif__bar-row">
+                <span className="aif__bar-label">{FEATURE_LABELS[u.feature] || u.feature}</span>
+                <span className="aif__bar-track">
+                  <span className="aif__bar-fill" style={{ width: `${Math.max(2, Math.round((u.calls / maxCalls) * 100))}%` }} />
+                </span>
+                <span className="aif__bar-value">{u.calls.toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
-      <p className="aif__note">
+      <p className="aif__footnote">
         AI agents only read and propose: people approve every change, message and signature. Which actions are allowed
-        on each account is set in its playbooks (Settings &gt; Playbooks).
+        on each account is set in its playbooks (Settings &gt; Playbooks). Everything asked and answered is in AI activity.
       </p>
     </div>
   );

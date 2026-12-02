@@ -1,4 +1,5 @@
 import { corsHeaders, jsonResponse, serveWithCors } from '../_shared/cors.ts';
+import { logAi } from '../_shared/ai-log.ts';
 import { requireWriter } from '../_shared/auth.ts';
 import { ANTHROPIC_MODEL } from '../_shared/anthropic.ts';
 import { monthStartIso, readAgreementDocuments, type Row } from '../_shared/agent-docs.ts';
@@ -307,6 +308,9 @@ ALLOWED languages: ${JSON.stringify(LANGUAGES)}`;
 
     // The document currently on the page rides along with the last user turn,
     // as numbered blocks the agent can point at.
+    // What the person asked, before the page's document is attached to it.
+    const userAsk = messages[messages.length - 1].content;
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : null;
     if (blocks.length > 0) {
       const numbered = blocks.map((html, i) => `[#${i + 1}] ${html}`).join('\n');
       messages[messages.length - 1].content += `\n\n[CURRENT DOCUMENT ON THE PAGE - ${blocks.length} numbered blocks. If the user asks for a change, answer with <edit> tags for only the blocks that change.]\n${numbered}`;
@@ -333,7 +337,11 @@ ALLOWED languages: ${JSON.stringify(LANGUAGES)}`;
         let inputTokens = 0;
         let outputTokens = 0;
         let failed: string | null = null;
-        const send = (text: string) => controller.enqueue(encoder.encode(text));
+        let written = '';
+        const send = (text: string) => {
+          written += text;
+          controller.enqueue(encoder.encode(text));
+        };
 
         // Tell the page which agreements the agent looked at, before it starts
         // writing. "<" is escaped so a title can never look like a tag.
@@ -410,6 +418,20 @@ ALLOWED languages: ${JSON.stringify(LANGUAGES)}`;
           failed = err instanceof Error ? err.message : 'Drafting failed.';
           send('\n<error>Drafting failed. Please try again.</error>');
         } finally {
+          // Audit trail: the request and what came back (tags stripped, so it
+          // reads as text).
+          const reply = written
+            .replace(/<sources>[\s\S]*?<\/sources>/g, '')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/[ \t]+/g, ' ')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+          await logAi({ admin, user, tenantId }, 'agent-draft', [
+            { role: 'user', content: userAsk, sessionId },
+            failed
+              ? { role: 'error', content: 'Drafting failed.', sessionId }
+              : { role: 'assistant', content: reply || '(empty)', sessionId, inputTokens, outputTokens },
+          ]);
           try {
             if (runId) {
               await admin
